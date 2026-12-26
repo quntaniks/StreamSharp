@@ -1,8 +1,8 @@
-# StreamSharp · Cinema 0.8
+# StreamSharp · Direct 3× 0.10
 
-For optional offline neural rendering, see the [Veyra clip export guide](nr/README.md). Live YouTube playback uses Cinema. End-to-end 30 fps neural rendering remains unverified.
+The [Direct 3× model](DIRECT3.md) reconstructs 640 × 360 YouTube video at 1920 × 1080 in the browser. Start with 65% detail and 35% noise reduction. The RTX 3070 test averaged 29.71 fps on YouTube at 1.25× playback and 30.00 fps on a local 30 fps clip.
 
-Start with Temporal, 65% detail and 35% noise reduction. Lower Detail if compression edges become too strong. See CINEMA.md for the new shader and limitations.
+For separate Veyra workflows see [clip export](nr/README.md), [cached previews](nr/INLINE.md) and [external 720p playback](nr/LIVE.md). Direct 3× runs independently of Veyra.
 
 See [texture and face tests](TEXTURE.md) for 0.7 results and [model training](DISTILLATION.md) for the underlying 0.6 network.
 
@@ -20,18 +20,18 @@ Run **StreamSharp.exe** on 64-bit Windows with a current Edge or Chrome installa
 
 ## Chrome extension
 
-1. Keep the extracted **extension** folder in a permanent location. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing manifest.json.
+1. Run the [source build](#build-from-the-source-folder) to generate the WebAssembly files in **extension**. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing manifest.json.
 2. Open or refresh a regular www.youtube.com watch page. Play the video, open StreamSharp from Chrome's extensions menu and switch it on.
 3. Use **Use desktop settings** to copy the two sliders and processing mode from the running desktop app. This is a one-time import. The extension can run by itself.
 4. Switch the enhancement off to return to native playback. Ads, protected video and navigation can reset enhancement. Re-enable it after returning to the video.
 
-The extension requests YouTube content-script access and loopback access. Its popup restricts network connections to 127.0.0.1 port 48736. The Windows host exposes the three numeric preset values to local clients. Frames, titles and paths are not sent through this bridge. Local video decoding runs in the browser. Chrome and YouTube have their own network activity.
+The extension runs on YouTube watch pages. Desktop preset import uses loopback port 48736. Only the optional external Veyra mode sends silent video to a local helper on port 48737. In-page rendering keeps the video in Chrome.
 
 ## What the engine does
 
 Rust runs the desktop host, controls, frame history, WebGL dispatch and CPU fallback. WebAssembly runs the shared engine inside both browser contexts. GLSL executes on the graphics backend. JavaScript handles browser events, Chrome APIs and generated WebAssembly bindings. The project is not literally 100% Rust.
 
-On WebGL 2 with floating point render targets, Temporal mode uses a fine-tuned 16-channel FSRCNNX 1.1 model for sources up to 1280 × 720. Its 34 passes reconstruct luminance at 2× source size before fractional scaling and detail adjustment. The processor readout shows Cinema 0.8 when active. Larger videos or unsupported configurations use a simpler residual filter trained on synthetic edges. For lower latency choose Lightweight. First use can pause briefly while the GPU compiles the model. The CNN receives a second channel with attenuated frame differences. Noise reduction scales this channel. At 0% it is disabled. The fallback uses a five-position history search. Seeking and source changes clear the history. There is no generation of missing faces. It can sharpen compression artifacts or smear movement.
+On WebGL 2 with floating point render targets, Temporal mode uses a fine-tuned 16-channel FSRCNNX 1.1 model for sources up to 1280 × 720. Its 34 passes reconstruct luminance at 2× source size before fractional scaling and detail adjustment. For 640 × 360 inputs, the new Direct 3× network also predicts nine output pixels per input pixel using motion-aligned history. The extension reports Direct 3× or Portrait depending on the input size. Larger videos or unsupported configurations use a simpler residual filter trained on synthetic edges. For lower latency choose Lightweight. First use can pause briefly while the GPU compiles the model. The CNN receives a second channel with attenuated frame differences. Noise reduction scales this channel. At 0% it is disabled. The fallback uses a five-position history search. Seeking and source changes clear the history. There is no generation of missing faces. It can sharpen compression artifacts or smear movement.
 
 GPU output fits within 1920 × 1080, preserving source aspect ratio. The displayed size depends on the player. WebGL capabilities determine support, without a GPU model allowlist. If WebGL is absent the engine tries the CPU path. A driver, codec or shader failure can still prevent enhancement. If that happens disable the extension, or use the desktop CPU flag. Browser-accessible playback is required. There is no claim of support for every NVIDIA card or superiority over NVIDIA VSR.
 

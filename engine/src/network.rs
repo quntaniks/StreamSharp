@@ -116,7 +116,16 @@ impl Network {
             }
             layers.push(Layer { program, src, dst });
         }
-        let targets = (0..14)
+        let program = compile(g, &super::direct3::shader())?;
+        g.use_program(Some(&program));
+        g.uniform1i(g.get_uniform_location(&program, "t0").as_ref(), 0);
+        g.uniform1i(g.get_uniform_location(&program, "t1").as_ref(), 1);
+        layers.push(Layer {
+            program,
+            src: vec![INPUT, 15],
+            dst: 14,
+        });
+        let targets = (0..15)
             .map(|_| g.create_texture().ok_or("CNN texture"))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
@@ -157,7 +166,7 @@ impl Network {
                     0,
                     format,
                     w * scale,
-                    h * scale,
+                    h * if i == 14 { 3 } else { scale },
                     0,
                     G::RGBA,
                     kind,
@@ -168,6 +177,9 @@ impl Network {
         }
         g.bind_framebuffer(G::FRAMEBUFFER, Some(&self.fb));
         for layer in &self.layers {
+            if layer.dst == 14 && (w != 640 || h != 360) {
+                continue;
+            }
             let pp = &layer.program;
             g.use_program(Some(pp));
             for (unit, &slot) in layer.src.iter().enumerate() {
@@ -191,7 +203,7 @@ impl Network {
                 0,
             );
             let scale = if layer.dst == 13 { 2 } else { 1 };
-            g.viewport(0, 0, w * scale, h * scale);
+            g.viewport(0, 0, w * scale, h * if layer.dst == 14 { 3 } else { scale });
             g.uniform2f(
                 g.get_uniform_location(pp, "stepSize").as_ref(),
                 1. / w as f32,
@@ -203,6 +215,8 @@ impl Network {
             g.draw_arrays(G::TRIANGLES, 0, 3);
         }
         g.bind_framebuffer(G::FRAMEBUFFER, None);
+        g.active_texture(G::TEXTURE3);
+        g.bind_texture(G::TEXTURE_2D, Some(&self.targets[14]));
         g.active_texture(G::TEXTURE2);
         g.bind_texture(G::TEXTURE_2D, Some(&self.targets[13]));
         if g.get_error() != G::NO_ERROR {
@@ -227,5 +241,3 @@ fn verify_bindings() {
     assert_eq!(n, 34);
     assert!(ready[13])
 }
-
-

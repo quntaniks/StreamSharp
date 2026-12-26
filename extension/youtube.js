@@ -8,7 +8,7 @@
   function stop(message='Ready') {
     config[4]=0
     if (running) {
-      running.view.destroy()
+      running.live?.(); running.preview.destroy(); running.view.destroy()
       running.canvas.remove()
       running.observer.disconnect()
       clearInterval(running.timer)
@@ -34,7 +34,7 @@
       const place=()=>{
         const base=v.parentElement.getBoundingClientRect()
         const rect=v.getBoundingClientRect()
-        Object.assign(canvas.style,{top:(rect.top-base.top)+'px',left:(rect.left-base.left)+'px',width:rect.width+'px',height:rect.height+'px'})
+        Object.assign(canvas.style,{top:(rect.top-base.top)+'px',left:(rect.left-base.left)+'px',width:rect.width+'px',height:rect.height+'px'});preview.place()
       }
       const report=({mode,fps,width,height,error})=>{
         if(error){
@@ -44,7 +44,7 @@
         status=mode+' · '+width+' × '+height+(fps?' · '+fps+' fps':'')
       }
       const view=attachPlayer(v,canvas,report)
-      v.after(canvas)
+      v.after(canvas);const preview=attachPreview(v,canvas,()=>config[2]===2&&!config[3]&&!unavailable())
       const observer=new ResizeObserver(place)
       observer.observe(v)
       observer.observe(v.parentElement)
@@ -54,12 +54,53 @@
         if(v!==video() || unavailable() || location.href!==href || !canvas.isConnected)stop('Playback changed. Enable again to resume.')
         else place()
       },350)
-      running={view,canvas,observer,timer,v}
+      running={preview,view,canvas,observer,timer,v}
     }
     running.view.set(config)
   }
   chrome.runtime.onMessage.addListener((msg,_,reply)=>{
     if(msg.kind!=='streamsharp')return
+    if(msg.live){
+      if(running?.live){running.live();reply({status:"Live output stopped."});return}
+      if(!running||unavailable()||running.v.paused||running.canvas.hidden||config[3]!==0){
+        reply({status:"Enable playback with Compare off and wait for ads to finish."});return
+      }
+      running.failure=null;const owner=running, out=document.createElement("canvas")
+      out.width=1280;out.height=720
+      const ctx=out.getContext("2d",{alpha:false})
+      const stream=out.captureStream(0), track=stream.getVideoTracks()[0];let last=-1
+      const key=crypto.randomUUID().replaceAll("-","")
+      let rec, prefix=[], first=true, pending=0, chain=Promise.resolve()
+      owner.live=()=>{
+        owner.live=null;owner.canvas.onLiveFrame=null
+        if(rec&&rec.state!=="inactive")rec.stop()
+        stream.getTracks().forEach(t=>t.stop())
+      }
+      try{
+        rec=new MediaRecorder(stream,{mimeType:"video/webm;codecs=vp9",videoBitsPerSecond:9600000})
+        owner.canvas.onLiveFrame=stamp=>{
+          if(unavailable()||config[3]!==0||owner!==running){owner.live?.();return}
+          if(last>=0&&stamp>=last&&stamp-last<0.031*owner.v.playbackRate)return;last=stamp;const c=owner.canvas, scale=Math.min(1280/c.width,720/c.height),w=c.width*scale,h=c.height*scale
+          ctx.clearRect(0,0,1280,720)
+          ctx.drawImage(c,(1280-w)/2,(720-h)/2,w,h);track.requestFrame()
+        }
+        rec.onerror=()=>owner.live?.()
+        rec.ondataavailable=e=>{
+          if(!owner.live||!e.data.size)return
+          if(++pending>12){owner.live();return}
+          chain=chain.then(async()=>{
+            if(!owner.live)return
+            let blob=e.data;if(first){prefix.push(blob);blob=new Blob(prefix);if(blob.size<4)return;prefix=[];first=false}const data=await new Promise((resolve,reject)=>{
+              const r=new FileReader();r.onload=()=>resolve(r.result.split(",")[1]);r.onerror=reject;r.readAsDataURL(blob)
+            })
+            if(!await chrome.runtime.sendMessage({kind:"liveChunk",data,key}))throw Error()
+          }).catch((err)=>{owner.live?.();owner.failure="Start live.exe and retry. "+err.message}).finally(()=>pending--)
+        }
+        rec.start(120)
+        reply({status:"Sending 720p to local Veyra. Audio stays in YouTube."})
+      }catch{owner.live();reply({status:"Live capture unavailable."})}
+      return
+    }
     if(msg.nrClip){
       if(!running||unavailable()||running.v.paused||running.canvas.hidden||config[3]!==0||running.recording){
         reply({status:'Enable playback, leave Compare off and wait for ads to finish.'});return
@@ -85,10 +126,9 @@
       }catch{owner.recording=null;reply({status:'Video recording is unavailable.'})}
       return
     }
-    const send=()=>reply({status,config})
+    const send=()=>reply({status:running?.failure||(running?.live?'Live NR feed · ':'')+(running?.preview.status()||'')+status,config})
     if(!msg.config){send();return}
     apply(msg.config).catch(()=>stop('Could not start the renderer. Original video restored.')).finally(send)
     return true
   })
 })()
-

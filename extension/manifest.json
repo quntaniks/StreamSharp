@@ -2,15 +2,15 @@
   "manifest_version": 3,
   "name": "StreamSharp",
   "description": "Enhance YouTube video locally using the StreamSharp Rust engine.",
-  "version": "0.8.0",
-  "action": { "default_popup": "popup.html", "default_title": "StreamSharp" },
+  "version": "0.10.0",
+  "background":{"service_worker":"live.js"}, "action": { "default_popup": "popup.html", "default_title": "StreamSharp" },
   "host_permissions": ["http://127.0.0.1/*"],
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src http://127.0.0.1:48736"
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; connect-src http://127.0.0.1:48736 http://127.0.0.1:48737"
   },
   "content_scripts": [{
     "matches": ["https://www.youtube.com/*"],
-    "js": ["core.js","player.js","youtube.js"],
+    "js": ["core.js","player.js","preview.js","youtube.js"],
     "run_at": "document_idle"
   }],
   "web_accessible_resources": [{
@@ -18,6 +18,3 @@
     "matches": ["https://www.youtube.com/*"]
   }]
 }
-
-
-

@@ -1,3 +1,4 @@
+uniform sampler2D directFrame; uniform float directEnabled;
 varying vec2 uv;
 uniform sampler2D currentFrame;
 uniform sampler2D previousFrame;
@@ -82,6 +83,28 @@ vec3 cinema(vec3 rgb,float fine){
  float ratio=exp2(clamp(cfg.x*protect*delta,-.16,.16)/2.2);
  return clamp(rgb*ratio,0.,1.);
 }
+// Limit local contrast to supported structure. Soft chroma weighting is
+// intentionally broad: it is not a face detector or an identity model.
+float portraitDetail(vec3 c, vec2 dx, vec2 dy, float fine, float band){
+    vec3 ax=texture2D(currentFrame,uv-2.*dx).rgb;
+    vec3 bx=texture2D(currentFrame,uv+2.*dx).rgb;
+    vec3 ay=texture2D(currentFrame,uv-2.*dy).rgb;
+    vec3 by=texture2D(currentFrame,uv+2.*dy).rgb;
+    float center=luma(c);
+    vec4 nearY=vec4(luma(ax),luma(bx),luma(ay),luma(by));
+    float rangeY=max(max(nearY.x,nearY.y),max(nearY.z,nearY.w))
+                -min(min(nearY.x,nearY.y),min(nearY.z,nearY.w));
+    float medium=fine-dot(nearY,vec4(.25));
+    float warm=smoothstep(.005,.07,c.r-c.b)*(1.-smoothstep(.24,.48,c.r-c.b))
+              *smoothstep(-.045,.008,c.r-c.g)*smoothstep(-.065,.01,c.g-c.b);
+    float protect=smoothstep(.04,.17,center)*(1.-smoothstep(.79,.99,center));
+    float edge=smoothstep(.012,.07,rangeY)*(1.-smoothstep(.18,.42,rangeY));
+    float align=smoothstep(.0,.00014,medium*band);
+    float recovery=.36*clamp(medium,-.045,.045)+.48*align*clamp(band,-.028,.028);
+    float lowContrast=(1.-smoothstep(.05,.16,rangeY))*smoothstep(.003,.018,abs(medium));
+    float lift=warm*(.31*clamp(medium,-.026,.026)*lowContrast+.007);
+    return cfg.x*protect*clamp((.45+.65*warm)*edge*recovery+lift,-.025,.025);
+}
 void main(){
     vec2 x=vec2(stepSize.x,0.), y=vec2(0.,stepSize.y);
     vec3 c=texture2D(currentFrame,uv).rgb;
@@ -109,6 +132,23 @@ void main(){
             result=c+vec3(diff*min(1.,cfg.x*1.6))+chroma*cfg.y*0.20;
             result-=vec3((1.-edge)*cfg.y*band*0.5);
             result=cinema(result,reconstructed);
+            result+=vec3(portraitDetail(c,x,y,reconstructed,band));
+            if(directEnabled>.5){
+                vec3 row=texture2D(directFrame,uv).rgb;
+                float col=mod(floor(gl_FragCoord.x),3.);
+                float residual3=col<1.?row.x:col<2.?row.y:row.z;
+                float detail3=clamp(residual3,-.135,.135);
+                // Fuse full 3x predictions, not just their high frequencies.
+                // Suppress disagreement at hard edges, keep weak aligned detail.
+                float prevDetail=luma(result)-base;
+                float support=1.-smoothstep(.012,.055,abs(prevDetail-detail3));
+                float soft=1.-smoothstep(.015,.075,abs(detail3));
+                float blend=.57-.12*support*soft;
+                float native=detail3*min(1.,cfg.x*1.6);
+                float subtle=clamp(detail3,-.012,.012)*smoothstep(.002,.007,abs(detail3));
+                float textureGain=.42*support*soft*cfg.x;
+                result+=vec3(blend*(native-prevDetail)+textureGain*subtle);
+            }
         }else{
         vec4 v=vec4(luma(a),luma(b),luma(d),luma(e))-luma(c);
         result+=vec3(clamp(residual(v),-0.105,0.105)*cfg.x*edge);
@@ -126,7 +166,3 @@ void main(){
     }
     gl_FragColor=vec4(uv.x<cfg.z?c:result,1.);
 }
-
-
-
-

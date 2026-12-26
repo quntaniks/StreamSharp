@@ -1,3 +1,4 @@
+mod direct3;
 mod network;
 use wasm_bindgen::{Clamped, prelude::*};
 use web_sys::{
@@ -154,6 +155,15 @@ impl Gpu {
             ),
         );
         let loc = |n| g.get_uniform_location(&self.program, n);
+        g.uniform1i(loc("directFrame").as_ref(), if self.active { 3 } else { 0 });
+        g.uniform1f(
+            loc("directEnabled").as_ref(),
+            if self.active && v.video_width() == 640 && v.video_height() == 360 {
+                1.
+            } else {
+                0.
+            },
+        );
         g.uniform1i(loc("detailFrame").as_ref(), if self.active { 2 } else { 0 });
         g.uniform1f(loc("useCNN").as_ref(), if self.active { 1. } else { 0. });
         g.uniform4fv_with_f32_array(loc("cfg").as_ref(), &params);

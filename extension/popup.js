@@ -38,3 +38,7 @@ $('nrClip').onclick=async()=>{
  try{const r=await chrome.tabs.sendMessage(tab,{kind:'streamsharp',nrClip:true});$('note').textContent=r.status}
  catch{$('note').textContent='Refresh the YouTube watch page and try again.'}
 }
+$('live').onclick=async()=>{
+ try{const r=await chrome.tabs.sendMessage(tab,{kind:'streamsharp',live:true});$('note').textContent=r.status}
+ catch{$('note').textContent='Refresh YouTube and restart the live helper.'}
+}

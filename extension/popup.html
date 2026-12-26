@@ -1,10 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>StreamSharp</title><link rel="stylesheet" href="popup.css"></head>
 <body><header><b>StreamSharp</b><input id="enabled" type="checkbox" aria-label="Enable enhancement"></header>
 <p id="status">Checking video…</p>
-<label>Mode<select id="mode"><option value="1">Temporal</option><option value="0">Lightweight</option></select></label>
+<label>Mode<select id="mode"><option value="1">Direct 3× / Portrait · 1080p</option><option value="2">Cached Veyra NR + Portrait fallback</option><option value="0">Lightweight</option></select></label>
 <label for="sharp">Detail<output id="s"></output></label><input type="range" id="sharp" value="65">
 <label for="clean">Noise reduction<output id="c"></output></label><input type="range" id="clean" value="35">
 <label>Compare<input id="compare" type="checkbox"></label><input type="range" value="50" hidden id="split" aria-label="Comparison divider">
-<button id="nrClip">Save 6s for Veyra NR</button><button id="import">Use desktop settings</button><p id="note" role="status">Imports mode and sliders from the Windows app.</p>
+<button id="live">External Veyra · 720p delayed</button><button id="nrClip">Save 6s for Veyra NR</button><button id="import">Use desktop settings</button><p id="note" role="status">Direct 3× runs on 360p inside YouTube with its original audio.</p>
 <script src="popup.js"></script></body></html>
-

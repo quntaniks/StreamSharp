@@ -10,8 +10,8 @@ globalThis.attachPlayer = (video, canvas, report, cpu = false) => {
     const [sharp, clean, neural, split] = options
     try {
       engine.render(video, stamp < 0 ? video.currentTime : stamp, sharp, clean, split, !!neural)
-      canvas.hidden = false
-      report({mode:engine.cpu() ? 'CPU' : engine.cnn() ? 'Cinema 0.8' : 'WebGL', fps, width:canvas.width, height:canvas.height})
+      canvas.hidden = false; canvas.previewFrame?.(stamp); canvas.onLiveFrame?.(stamp)
+      report({mode:engine.cpu() ? 'CPU' : engine.cnn() ? (video.videoWidth===640&&video.videoHeight===360?'Direct 3×':'Portrait 0.9') : 'WebGL', fps, width:canvas.width, height:canvas.height})
     } catch (error) {
       canvas.hidden = true
       options = null
@@ -53,6 +53,3 @@ globalThis.attachPlayer = (video, canvas, report, cpu = false) => {
     }
   }
 }
-
-
-
