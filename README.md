@@ -1,36 +1,66 @@
-# StreamSharp
+# StreamSharp · Cinema 0.8
 
-**Sharper streams. Better viewing.**
+For optional offline neural rendering, see the [Veyra clip export guide](nr/README.md). Live YouTube playback uses Cinema. End-to-end 30 fps neural rendering remains unverified.
 
-StreamSharp is a planned Chrome extension for improving low-resolution YouTube videos during playback. The first goal is to make compressed 480p footage look clearer on a 1080p screen while keeping faces natural and motion smooth.
+Start with Temporal, 65% detail and 35% noise reduction. Lower Detail if compression edges become too strong. See CINEMA.md for the new shader and limitations.
 
-> **Project status** · Design stage. This repository contains the [product requirements](PRD.md). There is no installable extension yet.
+See [texture and face tests](TEXTURE.md) for 0.7 results and [model training](DISTILLATION.md) for the underlying 0.6 network.
 
-## How it will work
+A Windows video player and Chrome extension powered by one Rust/WebAssembly renderer. This preview uses a trained FSRCNNX super-resolution network, two-frame processing and a lighter spatial filter. Playback requires no CUDA installation. The optional training tools use CUDA. No DLSS, RTX Video SDK or TensorRT is included.
 
-1. **Enhance** a video from the extension popup. Processing stays on your GPU.
-2. **Compare** the original and enhanced picture with a draggable divider. Both sides show the same moment.
-3. **Adjust** the strength or return to the original picture without losing your place.
+## Windows
 
-YouTube will handle playback, audio, captions and seeking. StreamSharp will process the picture locally. If the GPU falls behind, the extension will reduce processing or return to native playback.
+Run **StreamSharp.exe** on 64-bit Windows with a current Edge or Chrome installation. No Rust installation is needed to run the packaged build. The executable is an unsigned development build. It starts a loopback server and opens its embedded player in a separate browser app window using a dedicated profile under %LOCALAPPDATA%/StreamSharp/Player.
 
-## What we're building first
+- Try the included eight-second landscape, open a browser-supported video, or drop a file into the window. For broad compatibility try an H.264 MP4 or a WebM.
+- Use **Compare** and drag the line. The left side is bilinear scaling, the right side is filtered. Turning enhancement off exposes the native video. Driver-level enhancements are outside this control.
+- **Temporal** combines reconstructed luminance with a motion-adaptive previous-frame blend. Start with modest noise reduction for moving faces. **Lightweight** uses single-frame sharpening. Try it if you see trailing edges.
+- Use Space for playback, F for fullscreen and Esc to exit fullscreen. Click the video to pause in fullscreen. Close the window to stop the app. Allow a few seconds before reopening. If an abnormal exit leaves the port occupied, the host times out after 150 seconds.
+- Run `StreamSharp.exe --cpu` for the lower-resolution CPU path. It processes a maximum of 853 × 480. CPU mode uses a spatial filter.
 
-| Milestone | What we'll check |
-| --- | --- |
-| Playback prototype | A moving picture stays visible and in sync through seeks, fullscreen changes and navigation. |
-| GPU filters | Gentle artifact reduction, scaling and sharpening keep up with 480p video at 30 fps. |
-| Quality comparison | Viewers compare the same clips with native Chrome scaling, NVIDIA RTX Video Super Resolution and StreamSharp. |
-| Public preview | Publish a reproducible build, installation instructions, benchmark results and known limitations. |
+## Chrome extension
 
-The first test setup is Chrome on Windows with a GeForce RTX 3070 and a 1080p display. These are test targets. We haven't established whether StreamSharp can outperform RTX Video Super Resolution.
+1. Keep the extracted **extension** folder in a permanent location. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing manifest.json.
+2. Open or refresh a regular www.youtube.com watch page. Play the video, open StreamSharp from Chrome's extensions menu and switch it on.
+3. Use **Use desktop settings** to copy the two sliders and processing mode from the running desktop app. This is a one-time import. The extension can run by itself.
+4. Switch the enhancement off to return to native playback. Ads, protected video and navigation can reset enhancement. Re-enable it after returning to the video.
 
-We'll start with lightweight shaders. A neural restoration mode will follow only if it improves picture quality while meeting the same playback targets.
+The extension requests YouTube content-script access and loopback access. Its popup restricts network connections to 127.0.0.1 port 48736. The Windows host exposes the three numeric preset values to local clients. Frames, titles and paths are not sent through this bridge. Local video decoding runs in the browser. Chrome and YouTube have their own network activity.
 
-## Help shape the project
+## What the engine does
 
-Read the [test plan and release criteria](PRD.md#6-proposed-release-gates) or [open an issue](https://github.com/quntaniks/StreamSharp/issues) with a playback problem worth testing. Describe the source resolution, motion and visible artifacts. Share only footage you have permission to redistribute.
+Rust runs the desktop host, controls, frame history, WebGL dispatch and CPU fallback. WebAssembly runs the shared engine inside both browser contexts. GLSL executes on the graphics backend. JavaScript handles browser events, Chrome APIs and generated WebAssembly bindings. The project is not literally 100% Rust.
 
-## License
+On WebGL 2 with floating point render targets, Temporal mode uses a fine-tuned 16-channel FSRCNNX 1.1 model for sources up to 1280 × 720. Its 34 passes reconstruct luminance at 2× source size before fractional scaling and detail adjustment. The processor readout shows Cinema 0.8 when active. Larger videos or unsupported configurations use a simpler residual filter trained on synthetic edges. For lower latency choose Lightweight. First use can pause briefly while the GPU compiles the model. The CNN receives a second channel with attenuated frame differences. Noise reduction scales this channel. At 0% it is disabled. The fallback uses a five-position history search. Seeking and source changes clear the history. There is no generation of missing faces. It can sharpen compression artifacts or smear movement.
 
-Apache-2.0 is proposed for original code. The project license is pending review.
+GPU output fits within 1920 × 1080, preserving source aspect ratio. The displayed size depends on the player. WebGL capabilities determine support, without a GPU model allowlist. If WebGL is absent the engine tries the CPU path. A driver, codec or shader failure can still prevent enhancement. If that happens disable the extension, or use the desktop CPU flag. Browser-accessible playback is required. There is no claim of support for every NVIDIA card or superiority over NVIDIA VSR.
+
+## Verification
+
+See DISTILLATION.md for live playback results, the full Real-ESRGAN offline command and limitations.
+
+## Build from the source folder
+
+Use Rust stable for Windows x64, the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.105. The tested Rust toolchain was 1.100.1 on x86_64-pc-windows-gnu. Run in PowerShell from this folder.
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.105 --locked
+./build.ps1
+cargo test --workspace
+```
+
+The build writes target/release/streamsharp.exe and the unpacked extension. The shipped sample and learned coefficients are included. The FSRCNNX shader comes from igv. To regenerate the sample and fallback model, compile tools/sample.rs or tools/train.rs with rustc -O and run the resulting utility from the source root. The sample generator needs FFmpeg with libx264. Changes to embedded assets require rebuilding the executable.
+
+Optional integration tests use Node.js, playwright-core 1.57.0 and Chrome in temporary profiles. Close StreamSharp first so the tests can bind its port.
+
+```powershell
+npm install --no-save --package-lock=false playwright-core@1.57.0
+node tests/player.mjs
+node tests/extension.mjs
+node tests/extension.mjs --live
+```
+
+The final command visits a public YouTube video. Ads, sign-in requirements and site changes can affect that test. For the short 480p sample use FFmpeg to transcode ui/lake.mp4 at 854 × 480 and 30 fps, use a clip at least 35 seconds long and run node tests/player.mjs sample.mp4 30.
+
+See [third-party notices](THIRD-PARTY.md) for FSRCNNX and rebuild instructions. This local experimental combination includes GPL-3.0-only Veyra shader code. See LICENSE, VEYRA-NOTICE.md and the included source. The source includes Cargo.lock for dependency versions. See [PRD.md](PRD.md) for goals beyond this preview.

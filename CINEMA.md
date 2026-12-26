@@ -1,0 +1,12 @@
+# Cinema 0.8 · Local experiment
+
+This build adapts texture and midtone clarity from [Veyra ColorDetailApply.hlsl](https://github.com/Likely7/Veyra-NRVideo/blob/41c34fad845625b09c5c553c6abf6a50da7d90f3/shaders/ColorDetailApply.hlsl) to WebGL in engine/src/enhance.glsl. It evaluates two eight-point rings of log luminance, with a wider sample to estimate local brightness. It limits contrast around bright areas, shadows and strong edges. This port uses StreamSharp's own reconstructed luma and a smaller adjustment range for compressed footage. The original HLSL is included in tools. See LICENSE and VEYRA-NOTICE.md.
+
+StreamSharp retains the 0.6 distilled model and 0.7 temporal processing. The [Veyra repository](https://github.com/Likely7/Veyra-NRVideo) excludes proprietary models and runtimes. Its Direct3D neural renderer, frame generation and game integration are absent here. No NVIDIA DLSS 5 runtime was installed.
+
+For YouTube, extract the Windows package into a permanent folder. Disable previous StreamSharp extensions to avoid duplicate processing. In chrome://extensions enable Developer mode, choose Load unpacked, then select the extracted extension folder. Refresh the watch page and enable StreamSharp. Use Temporal with 65% detail and 35% noise reduction. Look for Cinema 0.8. The desktop executable plays local files. The experimental GPL build is separate from 0.7.
+
+The video comparison reuses the 150 original RTX VSR window captures and matching decoded 360p inputs from Kitchen Nightmares US S06E11 at 06:49–06:55. The 0.8 side was rendered offline using the same WebAssembly engine as the player at the settings above. The source runs at 23.976 fps. The two paths have different capture methods. VSR quality was unknown and there was no HD reference. The benchmark is separate from the episode. Earlier training and face scores in the package describe earlier builds only.
+
+To regenerate the comparison with local captures, place render9.mjs and compare9.rs alongside the Cinema source folder in work. The scripts expect lr6 and nv6 captures plus Chrome, playwright-core, Rust and FFmpeg. Source media is excluded.
+On the RTX 3070 the 640 × 360 Johnny playback test rendered into a 1920 × 1080 canvas. All 30 one-second readings showed 30 fps. Chrome reported 903 additional video frames and zero drops over 30.08 s. This measures callbacks and playback counters. The extension passed a separate fixture test.

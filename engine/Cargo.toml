@@ -1,0 +1,21 @@
+[package]
+name = "streamsharp-engine"
+version = "0.8.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.105"
+js-sys = "=0.3.82"
+web-sys = { version = "=0.3.82", features = [
+ "console", "Document", "Window", "HtmlVideoElement", "HtmlMediaElement", "HtmlCanvasElement",
+ "HtmlElement", "HtmlInputElement", "Node", "Element", "DomRect", "Event", "EventTarget",
+ "WebGlRenderingContext", "WebGlFramebuffer", "WebGlProgram", "WebGlTexture", "WebGlShader", "WebGlBuffer",
+ "WebGlUniformLocation", "CssStyleDeclaration", "CanvasRenderingContext2d", "ImageData",
+ "Url","File","FileList","Blob","Response","Request","RequestInit","Headers","Location"
+] }
+
+
+

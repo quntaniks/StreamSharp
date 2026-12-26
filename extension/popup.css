@@ -1,0 +1,4 @@
+body{color-scheme:dark;background:#19191e;color:white;margin:0;padding:20px;width:274px;font:14px 'Segoe UI',sans-serif;accent-color:#ff967e}
+header,label{display:flex;align-items:center;justify-content:space-between}b{font-size:21px;letter-spacing:-.6px}
+label{margin-top:17px}input{cursor:pointer;margin:0}input[type=range]{width:100%;margin-top:10px}input[type=checkbox]{height:19px;width:19px}
+p{font-size:12px;color:#bebec7;margin:8px 0 0}#status{padding-bottom:16px;border-bottom:1px solid #373740}button,select{border:1px solid #47474e;border-radius:8px;background:#24242a;padding:7px;cursor:pointer}button{margin-top:20px;background:#ff967e;color:#211516;font-weight:600;width:100%;padding:10px}output{color:#ff967e}

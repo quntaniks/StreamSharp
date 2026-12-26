@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>StreamSharp</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<header><div class="brand"><svg width="35" height="32" viewBox="0 0 35 32" aria-hidden="true"><path fill="#ff886c" d="M2 18 13 2h20l-5 7H17l-2 3h13L16 30H0l5-7h7l3-5z"/></svg>StreamSharp</div>
+<div class="link" id="link">Starting engine…</div><button id="open"><span>＋</span> Open video</button><input hidden id="file" type="file" accept="video/*"></header>
+<main><section id="left">
+<div class="title"><h1 id="name">Alpine dusk</h1><small id="tag">DEMO</small></div>
+<div id="stage">
+<video id="video" src="lake.mp4" autoplay muted loop playsinline></video>
+<canvas id="output" hidden></canvas>
+<div id="line" hidden><span>‹ ›</span></div>
+<div class="label" id="before" hidden>Original</div><div class="label" id="after" hidden>Enhanced</div>
+<input id="wipe" type="range" min="0" max="100" value="50" aria-label="Compare divider" hidden>
+<div id="error" hidden></div>
+</div>
+<div class="bar">
+<button id="play" aria-label="Play or pause"><svg><path d="M7 5v14M17 5v14"/></svg></button>
+<span id="clock">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Playback position"><span id="duration">0:08</span>
+<button id="audio" aria-label="Toggle audio"><svg><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></svg></button>
+<button id="full" aria-label="Fullscreen"><svg><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg></button>
+</div>
+<div id="info"><div>Source<strong id="source">—</strong></div><div>Output buffer<strong id="size">—</strong></div><div>Render rate<strong id="fps">—</strong></div><div>Processor<strong id="backend">Starting…</strong></div></div>
+</section>
+<aside><div class="row"><h2>Enhancement</h2><input type="checkbox" id="enabled" class="toggle" checked aria-label="Enable enhancement"></div>
+<div id="adjust">
+<h3>Processing mode</h3>
+<button class="mode" id="neural" aria-pressed="true"><svg><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>Temporal<small>Cinema detail</small></span></button>
+<button class="mode" id="light" aria-pressed="false"><svg><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg><span>Lightweight<small>Single-frame sharpening</small></span></button>
+<label for="sharp">Detail <output id="sharpVal">65%</output></label>
+<input type="range" id="sharp" value="65" aria-label="Detail">
+<label for="clean">Noise reduction <output id="cleanVal">35%</output></label>
+<input type="range" id="clean" value="35" aria-label="Noise reduction">
+<div class="row compare"><span>Compare</span><input type="checkbox" id="compare" class="toggle" aria-label="Compare"></div>
+</div>
+<button id="reset">Reset to defaults</button>
+</aside></main>
+<footer><span id="note">Open a local video or drop one into this window.</span><span>StreamSharp &nbsp; / &nbsp; Preview 0.8</span></footer>
+<script src="core.js"></script><script src="player.js"></script><script src="app.js"></script></body></html>
+
+
+

@@ -3,13 +3,15 @@
 
 [Project overview](README.md)
 
-**Draft 0.2 · Proposed open-source Chrome extension · Windows first**
+**Local draft 0.5 · Rust desktop player and companion Chrome extension**
 
 ### 1. Product decision
 
+See [the local preview notes](README.md) for implemented features, hardware coverage and test results. This document lists product goals and future release gates. The Windows player and Chrome extension share one Rust/WebAssembly engine and a local preset bridge. The standalone player opens user-selected files. Chrome works even when the player is closed. GPU support is capability-based, with a reduced CPU fallback. Cinema 0.8 uses fine-tuned FSRCNNX 16-channel super-resolution and learned two-frame reconstruction on compatible WebGL 2 devices. This is independent of NVIDIA DLSS. See the README for current limitations and test results.
+
 Build a one-click way to improve soft, compressed live-action YouTube videos while keeping the normal player controls. Prove that viewers prefer the result to both ordinary browser scaling and NVIDIA RTX Video Super Resolution before investing in a larger AI pipeline.
 
-The first test machine is a Windows PC with a GeForce RTX 3070 and a 1920 × 1080 display. The initial target is 480p video at 24–30 fps displayed fullscreen at 1080p. All performance and preference targets below are proposed release criteria. No results have been measured yet.
+The first test machine is a Windows PC with a GeForce RTX 3070 and a 1920 × 1080 display. The initial target is 480p video at 24–30 fps displayed fullscreen at 1080p. All performance and preference targets below are proposed release criteria. The initial smoke tests do not establish release readiness.
 
 ### 2. Problem and audience
 
@@ -35,7 +37,7 @@ The comparison tool covers the extension's own processing. NVIDIA VSR is a separ
 
 | Priority | Requirement | Acceptance check |
 |---|---|---|
-| P0 | Support ordinary, non-protected YouTube videos in current stable Chrome on Windows with WebGPU or WebGL2 available. | A 480p test clip plays in normal, theater and fullscreen modes. Unsupported playback stays native with a short explanation. |
+| P0 | Support ordinary, non-protected YouTube videos in current stable Chrome on Windows with WebGL available. | A 480p test clip plays in normal, theater and fullscreen modes. Unsupported playback stays native with a short explanation. |
 | P0 | Provide a lightweight cleanup and scaling pipeline. | Natural mode reduces visible artifacts where possible. Strength zero bypasses all filters. Output follows the displayed video area up to 1920 × 1080, preserving aspect ratio. |
 | P0 | Preserve the YouTube player. | Pause, seek, playback speed, captions, subtitles, keyboard shortcuts, volume and fullscreen work. Controls remain sharp and clickable. No duplicate audio. |
 | P0 | Offer an immediate comparison. | Both halves of the divider use the same decoded frame. Switching off restores normal playback without a reload or seek. |
@@ -51,7 +53,7 @@ The comparison tool covers the extension's own processing. NVIDIA VSR is a separ
 
 **Feasibility milestone** — First prove that Chrome can supply usable frames from the target YouTube player and display a GPU-rendered overlay in fullscreen with captions and controls intact. Use a moving test pattern with a frame counter to check that the output is visible, advances and matches the source timestamp. A frame callback alone cannot detect a black or frozen overlay. Test seeking, resolution switches, ads and navigation between videos. If access fails, leave the player untouched. Use a local test player to isolate processing issues. Revisit the extension scope before committing to a native application.
 
-**Rendering path** — Keep YouTube responsible for decoding, audio and timing. Schedule processing on new video frames. Use a WebGPU or WebGL2 surface aligned with the visible picture, below player controls and captions. Avoid CPU copies where supported. Process the newest available frame and discard stale work. Never build an unbounded queue.
+**Rendering path** — Keep YouTube responsible for decoding, audio and timing. Schedule processing on new video frames. Use a WebGL surface aligned with the visible picture, below player controls and captions. Avoid CPU copies where supported. Process the newest available frame and discard stale work. Never build an unbounded queue.
 
 **First algorithm** — Start with optional mild artifact reduction, edge-aware scaling and adjustable sharpening. Test each step independently against plain scaling. Pay particular attention to skin texture, halos on shirt patterns, shimmering leaves and ghosting around moving hands.
 
