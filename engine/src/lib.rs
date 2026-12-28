@@ -20,13 +20,29 @@ fn history_allowed(delta: f64) -> bool {
     delta > 0. && delta < 0.125
 }
 
+fn history_slot(current: usize, valid: usize, age: usize) -> usize {
+    (current + 4 - age.min(valid).min(3)) % 4
+}
+#[test]
+fn ring_wraps_without_reading_stale_frames() {
+    for i in 0..4 {
+        assert_eq!(history_slot(i, 0, 3), i);
+        assert_eq!(history_slot(i, 1, 3), (i + 3) % 4);
+        assert_eq!(history_slot(i, 3, 3), (i + 1) % 4);
+    }
+}
 struct Gpu {
     gl: G,
     program: WebGlProgram,
-    textures: [WebGlTexture; 2],
+    textures: [WebGlTexture; 4],
     idx: usize,
     net: Option<network::Network>,
     tried: bool,
+    use_direct: bool,
+    wide: bool,
+    texture_strength: f32,
+    scene_detail: bool,
+    rcas_strength: f32,
     active: bool,
 }
 impl Gpu {
@@ -35,7 +51,11 @@ impl Gpu {
         let frag = format!(
             "precision highp float;\n{}\n{}",
             include_str!("model.glsl"),
-            include_str!("enhance.glsl")
+            concat!(
+                include_str!("rcas.glsl"),
+                "\n",
+                include_str!("enhance.glsl")
+            )
         );
         for (kind, src) in [
             (
@@ -79,7 +99,7 @@ impl Gpu {
             }
             Ok(t)
         };
-        let textures = [texture()?, texture()?];
+        let textures = [texture()?, texture()?, texture()?, texture()?];
         gl.uniform1i(gl.get_uniform_location(&p, "previousFrame").as_ref(), 1);
         Ok(Self {
             gl,
@@ -88,6 +108,11 @@ impl Gpu {
             idx: 0,
             net: None,
             tried: false,
+            use_direct: false,
+            wide: false,
+            texture_strength: 0.,
+            scene_detail: false,
+            rcas_strength: 0.,
             active: false,
         })
     }
@@ -98,11 +123,11 @@ impl Gpu {
         params: [f32; 4],
         neural: bool,
         advance: bool,
-        history: bool,
+        history: usize,
     ) -> Result<(), JsValue> {
         let g = &self.gl;
         if advance {
-            self.idx ^= 1
+            self.idx = (self.idx + 1) % 4
         }
         g.active_texture(G::TEXTURE0);
         g.bind_texture(G::TEXTURE_2D, Some(&self.textures[self.idx]));
@@ -115,9 +140,14 @@ impl Gpu {
             v,
         )?;
         let eligible = neural && v.video_height() <= 720 && v.video_width() <= 1280;
+        let direct = self.use_direct && v.video_width() == 640 && v.video_height() == 360;
+        if eligible && self.net.as_ref().is_some_and(|n| n.direct_only != direct) {
+            self.net = None;
+            self.tried = false;
+        }
         if eligible && !self.tried {
             self.tried = true;
-            match network::Network::new(g) {
+            match network::Network::new(g, direct, self.wide) {
                 Ok(net) => self.net = Some(net),
                 Err(e) => web_sys::console::warn_1(&e),
             }
@@ -127,10 +157,11 @@ impl Gpu {
             match net.run(
                 g,
                 &self.textures[self.idx],
-                &self.textures[if history { self.idx ^ 1 } else { self.idx }],
+                std::array::from_fn(|i| &self.textures[history_slot(self.idx, history, i + 1)]),
                 params[1],
                 v.video_width() as i32,
                 v.video_height() as i32,
+                advance,
             ) {
                 Ok(()) => self.active = true,
                 Err(e) => {
@@ -147,14 +178,30 @@ impl Gpu {
         g.bind_texture(
             G::TEXTURE_2D,
             Some(
-                &self.textures[if params[3] > 0. {
-                    self.idx ^ 1
+                &self.textures[if params[3] > 0. || (self.wide && history > 0) {
+                    history_slot(self.idx, history, 1)
                 } else {
                     self.idx
                 }],
             ),
         );
         let loc = |n| g.get_uniform_location(&self.program, n);
+        g.uniform1f(
+            loc("sceneDetail").as_ref(),
+            if self.scene_detail { 1. } else { 0. },
+        );
+        g.uniform1f(
+            loc("directOnly").as_ref(),
+            if direct && self.active && self.wide && history > 0 {
+                2.
+            } else if direct && self.active {
+                1.
+            } else {
+                0.
+            },
+        );
+        g.uniform1f(loc("rcasStrength").as_ref(), self.rcas_strength);
+        g.uniform1f(loc("textureStrength").as_ref(), self.texture_strength);
         g.uniform1i(loc("directFrame").as_ref(), if self.active { 3 } else { 0 });
         g.uniform1f(
             loc("directEnabled").as_ref(),
@@ -210,7 +257,8 @@ pub struct Engine {
     cpu: Option<Cpu>,
     canvas: Canvas,
     time: f64,
-    history: bool,
+    history: usize,
+    history_limit: usize,
     dims: (u32, u32),
 }
 #[wasm_bindgen]
@@ -248,9 +296,63 @@ impl Engine {
             cpu,
             canvas,
             time: -1.,
-            history: false,
+            history_limit: 3,
+            history: 0,
             dims: (0, 0),
         })
+    }
+    /// Prepare the requested path without waiting for a GPU link on supported drivers.
+    pub fn prepare(&mut self, direct: bool) -> Result<bool, JsValue> {
+        self.prepare_model(direct, false)
+    }
+    pub fn prepare_model(&mut self, direct: bool, wide: bool) -> Result<bool, JsValue> {
+        let Some(g) = self.gpu.as_mut() else {
+            return Ok(true);
+        };
+        if g.use_direct != direct || g.wide != wide {
+            g.wide = wide;
+            self.history = 0;
+            self.time = -1.;
+            g.use_direct = direct;
+            g.tried = false;
+            g.net = None;
+        }
+        if g.gl.is_context_lost() {
+            return Err("GPU unavailable".into());
+        }
+        if !g.tried {
+            g.tried = true;
+            match network::Network::new(&g.gl, direct, wide) {
+                Ok(net) => g.net = Some(net),
+                Err(e) => web_sys::console::warn_1(&e),
+            }
+        }
+        if let Some(net) = g.net.as_mut() {
+            match net.ready(&g.gl, false) {
+                Ok(ready) => return Ok(ready),
+                Err(e) => {
+                    web_sys::console::warn_1(&e);
+                    g.net = None;
+                }
+            }
+        }
+        // Preserve the spatial WebGL fallback if neural shaders are unavailable.
+        Ok(true)
+    }
+    pub fn set_scene_detail(&mut self, enabled: bool) {
+        if let Some(g) = &mut self.gpu {
+            g.scene_detail = enabled;
+        }
+    }
+    pub fn set_rcas(&mut self, level: f32) {
+        if let Some(g) = &mut self.gpu {
+            g.rcas_strength = level.clamp(0., 1.);
+        }
+    }
+    pub fn set_texture(&mut self, level: f32) {
+        if let Some(g) = &mut self.gpu {
+            g.texture_strength = level.clamp(0., 1.);
+        }
     }
     pub fn cnn(&self) -> bool {
         self.gpu.as_ref().is_some_and(|g| g.active)
@@ -258,9 +360,14 @@ impl Engine {
     pub fn cpu(&self) -> bool {
         self.cpu.is_some()
     }
+    /// Cap the number of distinct past inputs for controlled comparisons.
+    pub fn set_history_limit(&mut self, frames: usize) {
+        self.history_limit = frames.min(3);
+        self.reset();
+    }
     pub fn reset(&mut self) {
         self.time = -1.;
-        self.history = false;
+        self.history = 0;
     }
     pub fn render(
         &mut self,
@@ -286,13 +393,18 @@ impl Engine {
         let s = divider.clamp(0., 100.) / 100.;
         let advance = time != self.time;
         if advance {
-            self.history = self.time >= 0. && dims == self.dims && history_allowed(time - self.time)
+            self.history =
+                if self.time >= 0. && dims == self.dims && history_allowed(time - self.time) {
+                    (self.history + 1).min(self.history_limit)
+                } else {
+                    0
+                };
         }
         if let Some(g) = self.gpu.as_mut() {
             g.render(
                 v,
                 c,
-                [a, b, s, if self.history { b * 0.48 } else { 0. }],
+                [a, b, s, if self.history > 0 { b * 0.48 } else { 0. }],
                 neural,
                 advance,
                 self.history,

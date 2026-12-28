@@ -32,6 +32,10 @@ struct Layer {
 }
 pub struct Network {
     layers: Vec<Layer>,
+    initialized: bool,
+    parallel: bool,
+    pub direct_only: bool,
+    wide: bool,
     targets: Vec<WebGlTexture>,
     fb: WebGlFramebuffer,
     dims: (i32, i32),
@@ -85,73 +89,112 @@ fn compile(g: &G, frag: &str) -> Result<WebGlProgram, JsValue> {
         let sh = g.create_shader(kind).ok_or("CNN shader")?;
         g.shader_source(&sh, source);
         g.compile_shader(&sh);
-        if g.get_shader_parameter(&sh, G::COMPILE_STATUS).as_bool() != Some(true) {
-            return Err(g.get_shader_info_log(&sh).unwrap_or_default().into());
-        }
         g.attach_shader(&p, &sh);
         g.delete_shader(Some(&sh));
     }
     g.bind_attrib_location(&p, 0, "pos");
     g.link_program(&p);
-    if g.get_program_parameter(&p, G::LINK_STATUS).as_bool() != Some(true) {
-        return Err(g.get_program_info_log(&p).unwrap_or_default().into());
-    }
     Ok(p)
 }
 impl Network {
-    pub fn new(g: &G) -> Result<Self, JsValue> {
+    pub fn new(g: &G, direct_only: bool, wide: bool) -> Result<Self, JsValue> {
         if g.get_extension("EXT_color_buffer_float")?.is_none() {
             return Err("No float targets".into());
         }
+        let parallel = g.get_extension("KHR_parallel_shader_compile")?.is_some();
         let mut layers = vec![];
-        for block in MODEL.split("//!HOOK LUMA").skip(1) {
-            let (code, src, dst) = translate(block);
-            let program = compile(g, &code)?;
-            g.use_program(Some(&program));
-            for i in 0..src.len() {
-                g.uniform1i(
-                    g.get_uniform_location(&program, &format!("t{i}")).as_ref(),
-                    i as i32,
-                )
+        if !direct_only {
+            for block in MODEL.split("//!HOOK LUMA").skip(1) {
+                let (code, src, dst) = translate(block);
+                layers.push(Layer {
+                    program: compile(g, &code)?,
+                    src,
+                    dst,
+                });
             }
-            layers.push(Layer { program, src, dst });
         }
-        let program = compile(g, &super::direct3::shader())?;
-        g.use_program(Some(&program));
-        g.uniform1i(g.get_uniform_location(&program, "t0").as_ref(), 0);
-        g.uniform1i(g.get_uniform_location(&program, "t1").as_ref(), 1);
         layers.push(Layer {
-            program,
-            src: vec![INPUT, 15],
+            program: compile(g, &super::direct3::shader(direct_only, wide && direct_only))?,
+            src: vec![INPUT, 15, 16, 17],
             dst: 14,
         });
+        g.flush();
         let targets = (0..15)
             .map(|_| g.create_texture().ok_or("CNN texture"))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            initialized: false,
+            parallel,
+            direct_only,
+            wide: wide && direct_only,
             layers,
             targets,
             fb: g.create_framebuffer().ok_or("CNN framebuffer")?,
             dims: (0, 0),
         })
     }
+    // Defer all status and uniform queries until the driver has finished linking.
+    pub fn ready(&mut self, g: &G, wait: bool) -> Result<bool, JsValue> {
+        if self.initialized {
+            return Ok(true);
+        }
+        const COMPLETION_STATUS_KHR: u32 = 0x91B1;
+        if !wait
+            && self.parallel
+            && self.layers.iter().any(|l| {
+                g.get_program_parameter(&l.program, COMPLETION_STATUS_KHR)
+                    .as_bool()
+                    != Some(true)
+            })
+        {
+            return Ok(false);
+        }
+        for l in &self.layers {
+            if g.get_program_parameter(&l.program, G::LINK_STATUS)
+                .as_bool()
+                != Some(true)
+            {
+                return Err(g
+                    .get_program_info_log(&l.program)
+                    .unwrap_or_default()
+                    .into());
+            }
+            g.use_program(Some(&l.program));
+            for unit in 0..l.src.len() {
+                g.uniform1i(
+                    g.get_uniform_location(&l.program, &format!("t{unit}"))
+                        .as_ref(),
+                    unit as i32,
+                );
+            }
+        }
+        self.initialized = true;
+        Ok(true)
+    }
     pub fn run(
         &mut self,
         g: &G,
         input: &WebGlTexture,
-        history: &WebGlTexture,
+        history: [&WebGlTexture; 3],
         strength: f32,
         w: i32,
         h: i32,
+        advance: bool,
     ) -> Result<(), JsValue> {
+        self.ready(g, true)?;
         if self.dims != (w, h) {
             g.active_texture(G::TEXTURE0);
             for (i, t) in self.targets.iter().enumerate() {
-                let (scale, format, kind, filter) = if i == 13 {
+                if self.direct_only && i != 14 && !(self.wide && i == 12) {
+                    continue;
+                }
+                let (scale, format, kind, filter) = if i == 14 || (self.wide && i == 12) {
+                    (1, 0x8814, G::FLOAT, G::NEAREST)
+                } else if i == 13 {
                     (2, 0x881A, 0x140B, G::LINEAR)
                 } else {
                     (1, 0x881A, 0x140B, G::NEAREST)
-                }; // RGBA16F / HALF_FLOAT
+                }; // Packed 3x tiles require RGBA32F for exact 24-bit integers.
                 g.bind_texture(G::TEXTURE_2D, Some(t));
                 for (a, v) in [
                     (G::TEXTURE_WRAP_S, G::CLAMP_TO_EDGE),
@@ -166,7 +209,7 @@ impl Network {
                     0,
                     format,
                     w * scale,
-                    h * if i == 14 { 3 } else { scale },
+                    h * scale,
                     0,
                     G::RGBA,
                     kind,
@@ -174,6 +217,9 @@ impl Network {
                 )?;
             }
             self.dims = (w, h);
+        }
+        if self.wide && advance {
+            self.targets.swap(12, 14);
         }
         g.bind_framebuffer(G::FRAMEBUFFER, Some(&self.fb));
         for layer in &self.layers {
@@ -188,8 +234,8 @@ impl Network {
                     G::TEXTURE_2D,
                     Some(if slot == INPUT {
                         input
-                    } else if slot == 15 {
-                        history
+                    } else if slot >= 15 {
+                        history[slot - 15]
                     } else {
                         &self.targets[slot]
                     }),
@@ -203,7 +249,7 @@ impl Network {
                 0,
             );
             let scale = if layer.dst == 13 { 2 } else { 1 };
-            g.viewport(0, 0, w * scale, h * if layer.dst == 14 { 3 } else { scale });
+            g.viewport(0, 0, w * scale, h * scale);
             g.uniform2f(
                 g.get_uniform_location(pp, "stepSize").as_ref(),
                 1. / w as f32,
@@ -218,7 +264,16 @@ impl Network {
         g.active_texture(G::TEXTURE3);
         g.bind_texture(G::TEXTURE_2D, Some(&self.targets[14]));
         g.active_texture(G::TEXTURE2);
-        g.bind_texture(G::TEXTURE_2D, Some(&self.targets[13]));
+        g.bind_texture(
+            G::TEXTURE_2D,
+            Some(if self.wide {
+                &self.targets[12]
+            } else if self.direct_only {
+                input
+            } else {
+                &self.targets[13]
+            }),
+        );
         if g.get_error() != G::NO_ERROR {
             return Err("CNN surface failed".into());
         }

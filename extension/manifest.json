@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "StreamSharp",
   "description": "Enhance YouTube video locally using the StreamSharp Rust engine.",
-  "version": "0.10.0",
+  "version": "0.18.0",
   "background":{"service_worker":"live.js"}, "action": { "default_popup": "popup.html", "default_title": "StreamSharp" },
   "host_permissions": ["http://127.0.0.1/*"],
   "content_security_policy": {

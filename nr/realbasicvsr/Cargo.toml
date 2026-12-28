@@ -1,0 +1,9 @@
+[package]
+name = "streamsharp-realbasicvsr"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+pyo3 = { version = "0.24.2", features = ["auto-initialize","generate-import-lib"] }

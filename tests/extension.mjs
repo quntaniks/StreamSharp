@@ -32,7 +32,8 @@ assert.equal(await popup.inputValue('#sharp'),'82')
 await popup.click('#enabled')
 await page.waitForTimeout(1000)
 console.log(await popup.locator('#status').innerText())
-await page.locator('#streamsharp-output').waitFor({timeout:4000})
+// Native playback remains visible during asynchronous shader compilation.
+await page.locator('#streamsharp-output').waitFor({timeout:30000})
 const result=await page.evaluate(()=>{
  const c=document.createElement('canvas');c.width=120;c.height=80
  const d=c.getContext('2d');d.drawImage(document.querySelector('#streamsharp-output'),0,0,120,80)

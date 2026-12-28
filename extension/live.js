@@ -11,7 +11,8 @@ chrome.runtime.onMessage.addListener((m,s,reply)=>{
   if(!id||!/^[a-zA-Z0-9_-]{11}$/.test(id)||id!==m.id)return
   const file=m.i===-1?'index.json':Number.isSafeInteger(m.i)&&m.i>=0?m.i+'.jpg':null
   if(!file)return
-  fetch(chrome.runtime.getURL('previews/'+id+'/'+file)).then(async r=>{
+  const dir=(m.mode===6||m.mode===7)?'realbasicvsr/':'previews/'
+  fetch(chrome.runtime.getURL(dir+id+'/'+file)).then(async r=>{
     if(!r.ok)throw Error()
     if(m.i===-1)return r.json()
     const bytes=new Uint8Array(await r.arrayBuffer())

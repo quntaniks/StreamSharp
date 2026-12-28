@@ -2,8 +2,10 @@ const $=id=>document.getElementById(id)
 let tab, pending
 const config=()=>[+$('sharp').value,+$('clean').value,+$('mode').value,$('compare').checked?+$('split').value:0,+$('enabled').checked]
 function paint(){
+  const reupload=['9','10'].includes($('mode').value)
+  $('clean').disabled=reupload
   $('s').value=$('sharp').value+'%'
-  $('c').value=$('clean').value+'%'
+  $('c').value=reupload?'Automatic':$('clean').value+'%'
   $('split').hidden=!$('compare').checked
 }
 function restore([a,b,m,s,e]){

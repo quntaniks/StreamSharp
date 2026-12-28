@@ -1,6 +1,8 @@
-# StreamSharp · Direct 3× 0.10
+# StreamSharp · 0.18
 
-The [Direct 3× model](DIRECT3.md) reconstructs 640 × 360 YouTube video at 1920 × 1080 in the browser. Start with 65% detail and 35% noise reduction. The RTX 3070 test averaged 29.71 fps on YouTube at 1.25× playback and 30.00 fps on a local 30 fps clip.
+[FaceMotion Clean](FACEMOTION.md) remains the default. To try the experimental [Wide 3× model](WIDE.md), build and load the extension, select 360p on a 640 × 360 YouTube video and choose **Wide 3×** at 65% strength. It uses the current frame and three earlier frames to reconstruct a 1920 × 1080 image. The JEPA-inspired training objective adds no playback lookahead.
+
+On an RTX 3070, Wide averaged 29.91 fps in a 10-second YouTube test at 1.25× playback after warmup. Preparation took 24 seconds. Face detail improved slightly on reference crops, while foliage results were mixed. The tests do not establish a quality advantage over RTX VSR. See [training and measurements](WIDE.md) and the earlier [Direct 3× design](DIRECT3.md).
 
 For separate Veyra workflows see [clip export](nr/README.md), [cached previews](nr/INLINE.md) and [external 720p playback](nr/LIVE.md). Direct 3× runs independently of Veyra.
 

@@ -44,7 +44,7 @@
         status=mode+' · '+width+' × '+height+(fps?' · '+fps+' fps':'')
       }
       const view=attachPlayer(v,canvas,report)
-      v.after(canvas);const preview=attachPreview(v,canvas,()=>config[2]===2&&!config[3]&&!unavailable())
+      v.after(canvas);const preview=attachPreview(v,canvas,()=>[2,6,7].includes(config[2])&&!config[3]&&!unavailable()?config[2]:0)
       const observer=new ResizeObserver(place)
       observer.observe(v)
       observer.observe(v.parentElement)
