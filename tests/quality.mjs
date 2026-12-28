@@ -12,14 +12,14 @@ const b=await chromium.launch({channel:'chrome',headless:true,chromiumSandbox:tr
 try{
  const p=await b.newPage()
  await p.evaluate('(()=>{'+fs.readFileSync(root+'core.js','utf8')+';window.init=wasm_bindgen})()')
- await p.evaluate(wide=>window.wide=wide,process.argv.includes('--wide'));await p.evaluate(async data=>{
+ await p.evaluate(bank=>window.bank=bank,process.argv.includes('--bank'));await p.evaluate(wide=>window.wide=wide,process.argv.includes('--wide'));await p.evaluate(async data=>{
    await init({module_or_path:Uint8Array.from(atob(data),x=>x.charCodeAt(0))})
    window.v=Object.assign(document.createElement('canvas'),{width:640,height:360,videoWidth:640,videoHeight:360,readyState:4})
    window.src=v.getContext('2d')
    window.dst=Object.assign(document.createElement('canvas'),{width:512,height:288}).getContext('2d',{willReadFrequently:true})
-   window.engines=[false,true].map(direct=>{
+   window.engines=(window.bank?[false,1,2]:[false,true]).map(direct=>{
      const c=document.createElement('canvas'),e=new init.Engine(c,false)
-     e.prepare_model(direct, direct && window.wide)
+     if(window.bank && direct)e.prepare_bank(direct===2);else e.prepare_model(direct, direct && window.wide)
      return {c,e}
    })
  },fs.readFileSync(root+'core_bg.wasm').toString('base64'))
@@ -29,7 +29,7 @@ try{
   for(const variant of ['360','reupload']){
    const input=decode(data+'/'+name+'/'+variant+'.mp4',false)
    assert.equal(input.length,640*360*3*N)
-   const metrics=[0,1].map(()=>({n:0,se:0,cross:0,outE:0,refE:0,temporal:0,valid:0}))
+   const metrics=(process.argv.includes('--bank')?[0,1,2]:[0,1]).map(()=>({n:0,se:0,cross:0,outE:0,refE:0,temporal:0,valid:0}))
    for(let i=0;i<N;i++){
     const raw=await p.evaluate(([str,i])=>{
       const data=Uint8Array.fromBase64(str),im=src.createImageData(640,360)
@@ -61,7 +61,7 @@ try{
         }
         if(err<best){best=err;off=shift}
       }
-      for(let j=0;j<2;j++){
+      for(let j=0;j<out.length;j++){
         const m=metrics[j],buf=out[j]
         for(let a=0;a<16;a++)for(let z=0;z<16;z++){
           const k=(y+a)*w+x+z,r=base+k

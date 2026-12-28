@@ -24,7 +24,7 @@
     await loading
     if (unavailable()) return stop('Playback changed. Try again.')
     const v=video()
-    if(running && running.v!==v) stop()
+    if(running && (running.v!==v || running.trt!==(next[2]===13))) stop()
     config=next
     if(!running){
       const canvas=document.createElement('canvas')
@@ -43,7 +43,8 @@
         }
         status=mode+' · '+width+' × '+height+(fps?' · '+fps+' fps':'')
       }
-      const view=attachPlayer(v,canvas,report)
+      const trt=next[2]===13
+      const view=trt?attachTensorRT(v,canvas,report):attachPlayer(v,canvas,report)
       v.after(canvas);const preview=attachPreview(v,canvas,()=>[2,6,7].includes(config[2])&&!config[3]&&!unavailable()?config[2]:0)
       const observer=new ResizeObserver(place)
       observer.observe(v)
@@ -54,7 +55,7 @@
         if(v!==video() || unavailable() || location.href!==href || !canvas.isConnected)stop('Playback changed. Enable again to resume.')
         else place()
       },350)
-      running={preview,view,canvas,observer,timer,v}
+      running={preview,view,canvas,observer,timer,v,trt}
     }
     running.view.set(config)
   }

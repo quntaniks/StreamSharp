@@ -1,3 +1,4 @@
+mod bank19;
 mod direct3;
 mod network;
 use wasm_bindgen::{Clamped, prelude::*};
@@ -40,6 +41,7 @@ struct Gpu {
     tried: bool,
     use_direct: bool,
     wide: bool,
+    compact: u8,
     texture_strength: f32,
     scene_detail: bool,
     rcas_strength: f32,
@@ -110,6 +112,7 @@ impl Gpu {
             tried: false,
             use_direct: false,
             wide: false,
+            compact: 0,
             texture_strength: 0.,
             scene_detail: false,
             rcas_strength: 0.,
@@ -147,7 +150,8 @@ impl Gpu {
         }
         if eligible && !self.tried {
             self.tried = true;
-            match network::Network::new(g, direct, self.wide) {
+            match network::Network::new(g, direct, self.wide, if direct { self.compact } else { 0 })
+            {
                 Ok(net) => self.net = Some(net),
                 Err(e) => web_sys::console::warn_1(&e),
             }
@@ -162,6 +166,7 @@ impl Gpu {
                 v.video_width() as i32,
                 v.video_height() as i32,
                 advance,
+                history > 0,
             ) {
                 Ok(()) => self.active = true,
                 Err(e) => {
@@ -192,7 +197,9 @@ impl Gpu {
         );
         g.uniform1f(
             loc("directOnly").as_ref(),
-            if direct && self.active && self.wide && history > 0 {
+            if direct && self.active && self.compact == 2 && history > 0 {
+                3.
+            } else if direct && self.active && self.wide && history > 0 {
                 2.
             } else if direct && self.active {
                 1.
@@ -306,10 +313,17 @@ impl Engine {
         self.prepare_model(direct, false)
     }
     pub fn prepare_model(&mut self, direct: bool, wide: bool) -> Result<bool, JsValue> {
+        self.prepare_path(direct, wide, 0)
+    }
+    pub fn prepare_bank(&mut self, enabled: bool) -> Result<bool, JsValue> {
+        self.prepare_path(true, false, if enabled { 2 } else { 1 })
+    }
+    fn prepare_path(&mut self, direct: bool, wide: bool, compact: u8) -> Result<bool, JsValue> {
         let Some(g) = self.gpu.as_mut() else {
             return Ok(true);
         };
-        if g.use_direct != direct || g.wide != wide {
+        if g.use_direct != direct || g.wide != wide || g.compact != compact {
+            g.compact = compact;
             g.wide = wide;
             self.history = 0;
             self.time = -1.;
@@ -322,7 +336,7 @@ impl Engine {
         }
         if !g.tried {
             g.tried = true;
-            match network::Network::new(&g.gl, direct, wide) {
+            match network::Network::new(&g.gl, direct, wide, compact) {
                 Ok(net) => g.net = Some(net),
                 Err(e) => web_sys::console::warn_1(&e),
             }

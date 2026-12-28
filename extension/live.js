@@ -1,4 +1,10 @@
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
+ if(m.kind!=='trt-key'||!s.tab||!(s.url?.startsWith('https://www.youtube.com/watch?')||s.url===chrome.runtime.getURL('trt-frame.html')))return
+ fetch(chrome.runtime.getURL('trt-key.js')).then(r=>r.text())
+  .then(source=>reply(source.match(/streamSharpKey='([0-9a-f]{32})'/)?.[1]||null),()=>reply(null))
+ return true
+})
+chrome.runtime.onMessage.addListener((m,s,reply)=>{
  if(m.kind!=='liveChunk'||!s.url?.startsWith('https://www.youtube.com/watch?')||!s.tab||!(/^[a-f0-9]{32}$/.test(m.key)))return
  fetch('http://127.0.0.1:48737/'+m.key,{method:'POST',body:Uint8Array.from(atob(m.data),c=>c.charCodeAt(0)),headers:{'Content-Type':'video/webm'},signal:AbortSignal.timeout(4000),redirect:'error'}).then(r=>reply(r.ok),()=>reply(false))
  return true

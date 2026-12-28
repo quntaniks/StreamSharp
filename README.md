@@ -1,4 +1,10 @@
-# StreamSharp · 0.18
+# StreamSharp · 0.20
+
+The experimental [Real-ESRGAN TensorRT FP16 mode](nr/trt/README.md) uses a local Rust companion to enhance 640 × 360 YouTube video to 1920 × 1080. Two 10-second Chrome tests on an RTX 3070 displayed 29.2 and 29.8 enhanced fps with a 23.976 fps episode playing at 1.25×. Skin can look smooth and fine background textures can flicker. The overlay adds latency while audio remains on the original player.
+
+The extension also includes the 0.19 Evidence Bank and Compact CNN modes for 360p input. These run without the TensorRT companion.
+
+## Earlier models
 
 [FaceMotion Clean](FACEMOTION.md) remains the default. To try the experimental [Wide 3× model](WIDE.md), build and load the extension, select 360p on a 640 × 360 YouTube video and choose **Wide 3×** at 65% strength. It uses the current frame and three earlier frames to reconstruct a 1920 × 1080 image. The JEPA-inspired training objective adds no playback lookahead.
 

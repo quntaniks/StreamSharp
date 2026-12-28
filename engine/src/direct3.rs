@@ -144,6 +144,16 @@ pub fn shader(reupload: bool, wide: bool) -> String {
         )
         .unwrap();
     }
+    tail(&mut s, &weights, input_size, first, second);
+    s.push_str("gl_FragColor=vec4(packRow(.1*r0/gain),packRow(.1*r1/gain),packRow(.1*r2/gain),");
+    s.push_str(if wide {
+        "trackCode);}"
+    } else {
+        "(f[58]+f[68]+f[78])/3.);}"
+    });
+    s
+}
+pub fn tail(s: &mut String, weights: &[f32], input_size: usize, first: usize, second: usize) {
     let mut offset = 0;
     for (c, d, input, output) in [
         (input_size, first, "a", "b"),
@@ -189,13 +199,7 @@ pub fn shader(reupload: bool, wide: bool) -> String {
         }
         offset += (c + 1) * d;
     }
-    s.push_str("gl_FragColor=vec4(packRow(.1*r0/gain),packRow(.1*r1/gain),packRow(.1*r2/gain),");
-    s.push_str(if wide {
-        "trackCode);}"
-    } else {
-        "(f[58]+f[68]+f[78])/3.);}"
-    });
-    s
+    assert_eq!(offset, weights.len());
 }
 #[test]
 fn layout() {

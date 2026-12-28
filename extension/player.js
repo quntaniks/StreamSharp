@@ -17,8 +17,8 @@ globalThis.attachPlayer = (video, canvas, report, cpu = false) => {
         report({mode:"Cached playback",fps,width:1920,height:1080})
         return
       }
-      const direct=(neural===9||neural===10) && video.videoWidth===640 && video.videoHeight===360
-      if(neural && video.videoWidth<=1280 && video.videoHeight<=720 && !engine.cpu() && !engine.prepare_model(direct,direct && neural===10)){
+      const direct=[9,10,11,12].includes(neural) && video.videoWidth===640 && video.videoHeight===360
+      if(neural && video.videoWidth<=1280 && video.videoHeight<=720 && !engine.cpu() && !(direct && (neural===11||neural===12) ? engine.prepare_bank(neural===11) : engine.prepare_model(direct,direct && neural===10))){
         // While the driver links, leave the original video and audio running.
         canvas.hidden=true
         canvas.previewFrame?.(-1)
@@ -33,7 +33,7 @@ globalThis.attachPlayer = (video, canvas, report, cpu = false) => {
       engine.set_texture(neural===4 ? 0.5 : neural===3 ? 0.9 : 0)
       engine.render(video, stamp < 0 ? video.currentTime : stamp, sharp, clean, split, !!neural)
       canvas.hidden = false; if(neural!==6)canvas.previewFrame?.(stamp); canvas.onLiveFrame?.(stamp)
-      report({mode:engine.cpu() ? 'CPU' : engine.cnn() ? (video.videoWidth===640&&video.videoHeight===360?(neural===8?'FaceMotion Scene':neural===5?'FaceMotion + RCAS':neural===4?'FaceMotion Balanced':neural===3?'FaceMotion Texture':direct?(neural===10?'Wide 3×':'Reupload test'):'FaceMotion Clean'):'Portrait 0.9') : 'WebGL', fps, width:canvas.width, height:canvas.height})
+      report({mode:engine.cpu() ? 'CPU' : engine.cnn() ? (video.videoWidth===640&&video.videoHeight===360?(neural===8?'FaceMotion Scene':neural===5?'FaceMotion + RCAS':neural===4?'FaceMotion Balanced':neural===3?'FaceMotion Texture':direct?(neural===11?'Evidence Bank + CNN':neural===12?'Compact CNN':neural===10?'Wide 3×':'Reupload test'):'FaceMotion Clean'):'Portrait 0.9') : 'WebGL', fps, width:canvas.width, height:canvas.height})
     } catch (error) {
       canvas.hidden = true
       options = null

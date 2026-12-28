@@ -164,7 +164,14 @@ void main(){
     vec3 c=texture2D(currentFrame,uv).rgb;
     if(directOnly>.5){
         float prediction=restoredY(uv);
-        if(directOnly>1.5)prediction=trackedY(uv,prediction,x/3.,y/3.);
+        if(directOnly>2.5){
+            vec4 memory=texture2D(detailFrame,uv);
+            vec2 phase=mod(floor(uv*vec2(1920.,1080.)),3.);
+            float valid=all(equal(phase,vec2(1.)))?0.:min(1.,memory.g);
+            float evidence=clamp(memory.r-luma(c),-.024,.024);
+            float support=1.-smoothstep(.012,.05,abs(memory.r-prediction));
+            prediction=mix(prediction,memory.b,.65)+.32*valid*support*evidence;
+        }else if(directOnly>1.5)prediction=trackedY(uv,prediction,x/3.,y/3.);
         float residual=prediction-luma(c);
         gl_FragColor=vec4(uv.x<cfg.z?c:c+vec3(residual*min(1.,cfg.x*1.6)),1.);
         return;

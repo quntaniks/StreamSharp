@@ -36,6 +36,7 @@ pub struct Network {
     parallel: bool,
     pub direct_only: bool,
     wide: bool,
+    compact: u8,
     targets: Vec<WebGlTexture>,
     fb: WebGlFramebuffer,
     dims: (i32, i32),
@@ -97,7 +98,7 @@ fn compile(g: &G, frag: &str) -> Result<WebGlProgram, JsValue> {
     Ok(p)
 }
 impl Network {
-    pub fn new(g: &G, direct_only: bool, wide: bool) -> Result<Self, JsValue> {
+    pub fn new(g: &G, direct_only: bool, wide: bool, compact: u8) -> Result<Self, JsValue> {
         if g.get_extension("EXT_color_buffer_float")?.is_none() {
             return Err("No float targets".into());
         }
@@ -113,11 +114,31 @@ impl Network {
                 });
             }
         }
-        layers.push(Layer {
-            program: compile(g, &super::direct3::shader(direct_only, wide && direct_only))?,
-            src: vec![INPUT, 15, 16, 17],
-            dst: 14,
-        });
+        if compact > 0 {
+            for (i, code) in super::bank19::layers()
+                .into_iter()
+                .take(if compact == 2 { 9 } else { 7 })
+                .enumerate()
+            {
+                let (dst, src) = match i {
+                    6 => (14, (0..6).collect()),
+                    7 => (6, vec![INPUT, 15]),
+                    8 => (8, vec![INPUT, 6, 7, 18]),
+                    _ => (i, vec![INPUT]),
+                };
+                layers.push(Layer {
+                    program: compile(g, &code)?,
+                    src,
+                    dst,
+                });
+            }
+        } else {
+            layers.push(Layer {
+                program: compile(g, &super::direct3::shader(direct_only, wide && direct_only))?,
+                src: vec![INPUT, 15, 16, 17],
+                dst: 14,
+            });
+        }
         g.flush();
         let targets = (0..15)
             .map(|_| g.create_texture().ok_or("CNN texture"))
@@ -127,6 +148,7 @@ impl Network {
             parallel,
             direct_only,
             wide: wide && direct_only,
+            compact,
             layers,
             targets,
             fb: g.create_framebuffer().ok_or("CNN framebuffer")?,
@@ -180,16 +202,23 @@ impl Network {
         w: i32,
         h: i32,
         advance: bool,
+        valid_history: bool,
     ) -> Result<(), JsValue> {
         self.ready(g, true)?;
         if self.dims != (w, h) {
             g.active_texture(G::TEXTURE0);
             for (i, t) in self.targets.iter().enumerate() {
-                if self.direct_only && i != 14 && !(self.wide && i == 12) {
+                if self.direct_only
+                    && i != 14
+                    && !(self.wide && i == 12)
+                    && !(self.compact > 0 && i < 6 || self.compact == 2 && i <= 8)
+                {
                     continue;
                 }
                 let (scale, format, kind, filter) = if i == 14 || (self.wide && i == 12) {
                     (1, 0x8814, G::FLOAT, G::NEAREST)
+                } else if self.compact == 2 && (i == 7 || i == 8) {
+                    (3, 0x881A, 0x140B, G::NEAREST)
                 } else if i == 13 {
                     (2, 0x881A, 0x140B, G::LINEAR)
                 } else {
@@ -221,6 +250,9 @@ impl Network {
         if self.wide && advance {
             self.targets.swap(12, 14);
         }
+        if self.compact == 2 && advance {
+            self.targets.swap(7, 8);
+        }
         g.bind_framebuffer(G::FRAMEBUFFER, Some(&self.fb));
         for layer in &self.layers {
             if layer.dst == 14 && (w != 640 || h != 360) {
@@ -234,6 +266,8 @@ impl Network {
                     G::TEXTURE_2D,
                     Some(if slot == INPUT {
                         input
+                    } else if slot == 18 {
+                        &self.targets[14]
                     } else if slot >= 15 {
                         history[slot - 15]
                     } else {
@@ -248,7 +282,17 @@ impl Network {
                 Some(&self.targets[layer.dst]),
                 0,
             );
-            let scale = if layer.dst == 13 { 2 } else { 1 };
+            let scale = if self.compact == 2 && layer.dst == 8 {
+                g.uniform1f(
+                    g.get_uniform_location(pp, "hasHistory").as_ref(),
+                    if valid_history { 1. } else { 0. },
+                );
+                3
+            } else if layer.dst == 13 {
+                2
+            } else {
+                1
+            };
             g.viewport(0, 0, w * scale, h * scale);
             g.uniform2f(
                 g.get_uniform_location(pp, "stepSize").as_ref(),
@@ -266,7 +310,9 @@ impl Network {
         g.active_texture(G::TEXTURE2);
         g.bind_texture(
             G::TEXTURE_2D,
-            Some(if self.wide {
+            Some(if self.compact == 2 {
+                &self.targets[8]
+            } else if self.wide {
                 &self.targets[12]
             } else if self.direct_only {
                 input
