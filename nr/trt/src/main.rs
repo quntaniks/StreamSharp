@@ -30,53 +30,110 @@ use tungstenite::{
 const IN: usize = 640 * 360 * 4;
 const OUT: usize = 1920 * 1080 * 3 / 2;
 type Result20<T> = Result<T, Box<dyn std::error::Error>>;
-fn serve(mut infer: impl FnMut(&[u8], &mut [u8]) -> Result20<()>, token: &str) -> Result20<()> {
-    let listener = TcpListener::bind("127.0.0.1:48738")?;
-    println!("TensorRT ready on loopback");
+fn serve(
+    mut infer: impl FnMut(&[u8], &mut [u8], bool) -> Result20<usize>,
+    token: &str,
+    port: u16,
+) -> Result20<()> {
+    let listener = TcpListener::bind(("127.0.0.1", port))?;
+    println!("StreamSharp ready on loopback {port}");
     std::io::stdout().flush()?;
-    for conn in listener.incoming() {
-        let s = conn?;
-        s.set_nodelay(true)?;
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::AsRawSocket;
-            #[link(name = "ws2_32")]
-            unsafe extern "system" {
-                fn setsockopt(s: usize, level: i32, opt: i32, val: *const i32, len: i32) -> i32;
-            }
-            // Reserve space for one complete frame in each direction on loopback.
-            for (option, size) in [(0x1001, 4 << 20), (0x1002, 1 << 20)] {
-                if unsafe { setsockopt(s.as_raw_socket() as usize, 0xffff, option, &size, 4) } != 0 {
-                    eprintln!("Using default socket buffer");
+    // Accept and diagnose other tabs even while the single GPU worker is occupied.
+    let (incoming, sessions) = std::sync::mpsc::sync_channel(0);
+    let token = token.to_owned();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let Ok(s) = conn else { continue };
+            let _ = s.set_nodelay(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::io::AsRawSocket;
+                #[link(name = "ws2_32")]
+                unsafe extern "system" {
+                    fn setsockopt(s: usize, level: i32, opt: i32, val: *const i32, len: i32)
+                    -> i32;
+                }
+                // Reserve space for one complete frame in each direction on loopback.
+                for (option, size) in [(0x1001, 4 << 20), (0x1002, 1 << 20)] {
+                    if unsafe { setsockopt(s.as_raw_socket() as usize, 0xffff, option, &size, 4) }
+                        != 0
+                    {
+                        eprintln!("Using default socket buffer");
+                    }
                 }
             }
-        }
-        s.set_read_timeout(Some(Duration::from_secs(10)))?;
-        s.set_write_timeout(Some(Duration::from_secs(3)))?;
-        let auth = |req: &Request, resp: Response| {
-            let host = req.headers().get("host").and_then(|x| x.to_str().ok());
-            let origin = req
-                .headers()
-                .get("origin")
-                .and_then(|x| x.to_str().ok())
-                .unwrap_or("");
-            if host == Some("127.0.0.1:48738")
-                && origin.starts_with("chrome-extension://")
-                && req.uri().path() == format!("/{token}")
+            if s.set_read_timeout(Some(Duration::from_secs(2))).is_err()
+                || s.set_write_timeout(Some(Duration::from_secs(3))).is_err()
             {
-                Ok(resp)
-            } else {
-                Err(Response::builder().status(403).body(None).unwrap())
+                continue;
             }
-        };
-        let config = WebSocketConfig {
-            max_frame_size: Some(IN + 8),
-            max_message_size: Some(IN + 8),
-            ..Default::default()
-        };
-        let Ok(mut ws) = accept_hdr_with_config(s, auth, Some(config)) else {
+            let mut detail_v1 = false;
+            let auth = |req: &Request, resp: Response| {
+                let host = req.headers().get("host").and_then(|x| x.to_str().ok());
+                let origin = req
+                    .headers()
+                    .get("origin")
+                    .and_then(|x| x.to_str().ok())
+                    .unwrap_or("");
+                detail_v1 = port == 48739 && req.uri().path() == "/detail-v1";
+                if host == Some(format!("127.0.0.1:{port}").as_str())
+                    && origin.starts_with("chrome-extension://")
+                    && (detail_v1 || req.uri().path() == format!("/{token}"))
+                {
+                    Ok(resp)
+                } else {
+                    eprintln!(
+                        "Rejected handshake on {port}. Check extension version, origin and pairing."
+                    );
+                    Err(Response::builder().status(403).body(None).unwrap())
+                }
+            };
+            let config = WebSocketConfig {
+                max_frame_size: Some(IN + 8),
+                max_message_size: Some(IN + 8),
+                ..Default::default()
+            };
+            let Ok(mut ws) = accept_hdr_with_config(s, auth, Some(config)) else {
+                continue;
+            };
+            if detail_v1 {
+                // Keep the private capability out of URLs and browser error logs.
+                if !matches!(ws.read(),Ok(Message::Text(ref key)) if key==&token) {
+                    eprintln!(
+                        "Live Detail pairing mismatch. Reload the extension from this installation."
+                    );
+                    let _ = ws.send(Message::Text("pairing".into()));
+                    let _ = ws.close(None);
+                    continue;
+                }
+            }
+            if ws
+                .get_ref()
+                .set_read_timeout(Some(Duration::from_secs(30)))
+                .is_err()
+            {
+                continue;
+            }
+            match incoming.try_send((ws, detail_v1)) {
+                Ok(()) => {}
+                Err(std::sync::mpsc::TrySendError::Full((mut client, modern))) => {
+                    eprintln!(
+                        "Port {port} in use by another session. Disable enhancement in the other tab."
+                    );
+                    if modern {
+                        let _ = client.send(Message::Text("busy".into()));
+                    }
+                    let _ = client.close(None);
+                }
+                Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
+            }
+        }
+    });
+    for (mut ws, modern) in sessions {
+        if modern && ws.send(Message::Text("ready".into())).is_err() {
             continue;
-        };
+        }
+        println!("Extension connected on {port}");
         let mut stats = vec![];
         let socket = ws.get_ref().try_clone()?;
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
@@ -103,7 +160,14 @@ fn serve(mut infer: impl FnMut(&[u8], &mut [u8]) -> Result20<()>, token: &str) -
             let start = Instant::now();
             let mut result = vec![0u8; OUT + 8];
             result[..8].copy_from_slice(&b[..8]);
-            infer(&b[8..], &mut result[8..])?;
+            let written = match infer(&b[8..], &mut result[8..], stats.is_empty() || b[4] != 0) {
+                Ok(n) => n,
+                Err(e) => {
+                    eprintln!("Frame processing failed on {port}: {e}");
+                    break;
+                }
+            };
+            result.truncate(written + 8);
             stats.push(start.elapsed().as_secs_f64() * 1000.);
             if tx.send(result).is_err() {
                 break;
@@ -112,6 +176,7 @@ fn serve(mut infer: impl FnMut(&[u8], &mut [u8]) -> Result20<()>, token: &str) -
         drop(tx);
         let _ = sender.join();
         report(stats);
+        println!("Extension disconnected. Listening on {port}");
     }
     Ok(())
 }
@@ -137,6 +202,35 @@ fn main() -> Result20<()> {
             format!("globalThis.streamSharpKey='{token}'"),
         )?;
         return Ok(());
+    }
+    if mode == "detail" {
+        let token = fs::read_to_string("target/trt20.key")?;
+        if token.len() != 32 {
+            return Err("Pair extension first".into());
+        }
+        let pipeline = Python::with_gil(|py| -> PyResult<_> {
+            Ok(py.import("detail_live")?.getattr("Live")?.call0()?.unbind())
+        })?;
+        // Release the GIL during WebSocket I/O so reconstruction can run between frames.
+        return serve(
+            |src, dst, reset| {
+                Python::with_gil(|py| -> PyResult<usize> {
+                    let data =
+                        pipeline.call_method1(py, "frame", (PyBytes::new(py, src), reset))?;
+                    let bytes = data.bind(py).downcast::<PyBytes>()?.as_bytes();
+                    if !matches!(bytes.len(), 1 | 230401 | 2304001) {
+                        return Err(pyo3::exceptions::PyValueError::new_err(
+                            "Invalid detail frame",
+                        ));
+                    }
+                    dst[..bytes.len()].copy_from_slice(bytes);
+                    Ok(bytes.len())
+                })
+                .map_err(Into::into)
+            },
+            &token,
+            48739,
+        );
     }
     let dev = gpu::Device::new(include_str!("frame.cu"));
     let (prep, finish) = (dev.kernel("prepare"), dev.kernel("finish"));
@@ -184,7 +278,7 @@ fn main() -> Result20<()> {
             if token.len() != 32 {
                 return Err("Pair extension first".into());
             }
-            serve(infer, &token)?;
+            serve(|x, y, _| infer(x, y).map(|_| OUT), &token, 48738)?;
         } else if mode == "clip" {
             let mut f = fs::File::open("target/source20.rgba")?;
             let mut dest = fs::File::create("target/result20.i420")?;

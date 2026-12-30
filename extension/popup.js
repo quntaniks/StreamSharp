@@ -2,31 +2,59 @@ const $=id=>document.getElementById(id)
 let tab, pending
 const config=()=>[+$('sharp').value,+$('clean').value,+$('mode').value,$('compare').checked?+$('split').value:0,+$('enabled').checked]
 function paint(){
-  const trt=$('mode').value==='13'
-  $('sharp').disabled=$('compare').disabled=trt
-  if(trt)$('compare').checked=false
-  const reupload=['9','10','11','12','13'].includes($('mode').value)
+  const trt=['13','14','15','16','17','18'].includes($('mode').value)
+  $('sharp').disabled=trt
+  $('compare').disabled=trt&&$('mode').value!=='18'
+  if($('compare').disabled)$('compare').checked=false
+  const reupload=['9','10','11','12','13','14','15','16','17','18'].includes($('mode').value)
   $('clean').disabled=reupload
   $('s').value=$('sharp').value+'%'
   $('c').value=reupload?'Automatic':$('clean').value+'%'
-  $('split').hidden=!$('compare').checked
+  $('comparison').hidden=!$('compare').checked
+  $('position').value=$('split').value+'%'
+  $('mode').title=$('mode').selectedOptions[0]?.textContent||''
 }
 function restore([a,b,m,s,e]){
   $('sharp').value=a;$('clean').value=b;$('mode').value=m
   $('compare').checked=!!s;$('split').value=s||50;$('enabled').checked=!!e
   paint()
 }
-async function sync(read=false){
+function show(result){
+  $('status').textContent=result.status
+  $('status').classList.toggle('issue',!!result.issue)
+  $('retry').hidden=!result.issue||!result.config[4]||![13,18].includes(result.config[2])
+}
+async function sync(read=false,retry=false){
   try{
-    const result=await chrome.tabs.sendMessage(tab,{kind:'streamsharp',config:read?null:config()})
-    $('status').textContent=result.status
+    const result=await chrome.tabs.sendMessage(tab,{kind:'streamsharp',retry,config:read?null:config()})
+    show(result)
     if(read || !result.config[4])restore(result.config)
   }catch{
     $('status').textContent='Open or refresh a YouTube watch page first.'
     $('enabled').checked=false
   }
 }
-document.oninput=()=>{paint();clearTimeout(pending);pending=setTimeout(()=>sync(),40)}
+let editing=false,revision=0
+document.oninput=()=>{
+  const rev=++revision
+  editing=true;paint();clearTimeout(pending)
+  pending=setTimeout(async()=>{await sync();if(rev===revision)editing=false},30)
+}
+$('retry').onclick=()=>sync(false,true)
+// Poll only while this popup is open. Never send stale controls during a status read.
+setInterval(async()=>{
+  if(!tab||editing||!$('enabled').checked)return
+  const rev=revision
+  try{
+    const result=await chrome.tabs.sendMessage(tab,{kind:'streamsharp'})
+    if(editing||rev!==revision)return
+    show(result)
+    if(!result.config[4])restore(result.config)
+    else if(result.config[3]&&document.activeElement!==$('split')){
+      $('split').value=result.config[3];paint()
+    }
+  }catch{$('status').textContent='Tab unavailable. Refresh YouTube and reopen StreamSharp.'}
+},400)
 $('import').onclick=async()=>{
   try{
     const r=await fetch('http://127.0.0.1:48736/preset',{signal:AbortSignal.timeout(1500),cache:'no-store'})

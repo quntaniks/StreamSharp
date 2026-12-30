@@ -1,5 +1,5 @@
 chrome.runtime.onMessage.addListener((m,s,reply)=>{
- if(m.kind!=='trt-key'||!s.tab||!(s.url?.startsWith('https://www.youtube.com/watch?')||s.url===chrome.runtime.getURL('trt-frame.html')))return
+ if(m.kind!=='trt-key'||!s.tab||!(s.url?.startsWith('https://www.youtube.com/watch?')||[chrome.runtime.getURL('trt-frame.html'),chrome.runtime.getURL('trt-frame.html')+'#detail'].includes(s.url)))return
  fetch(chrome.runtime.getURL('trt-key.js')).then(r=>r.text())
   .then(source=>reply(source.match(/streamSharpKey='([0-9a-f]{32})'/)?.[1]||null),()=>reply(null))
  return true

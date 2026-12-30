@@ -1,6 +1,6 @@
 // Chrome isolated-world bridge. Pixels stay in the page's local WebGL context.
 (() => {
-  let running, status='Ready', config=[65,35,1,0,0], loading
+  let running, issue=false, status='Ready', config=[65,35,1,0,0], loading
   const player=()=>document.querySelector('#movie_player')
   const video=()=>player()?.querySelector('video.html5-main-video')
   const unavailable=()=>location.pathname!='/watch' || !video() || video().mediaKeys ||
@@ -9,12 +9,12 @@
     config[4]=0
     if (running) {
       running.live?.(); running.preview.destroy(); running.view.destroy()
-      running.canvas.remove()
+      running.compare?.destroy();running.canvas.remove()
       running.observer.disconnect()
       clearInterval(running.timer)
       running=null
     }
-    status=message
+    status=message;issue=false
   }
   document.addEventListener('yt-navigate-start',()=>stop())
   async function apply(next) {
@@ -24,7 +24,8 @@
     await loading
     if (unavailable()) return stop('Playback changed. Try again.')
     const v=video()
-    if(running && (running.v!==v || running.trt!==(next[2]===13))) stop()
+    const poly=[14,15,16,17].includes(next[2])?next[2]:0
+    if(running && (running.v!==v || running.trt!==([13,18].includes(next[2])?next[2]:0)||running.poly!==poly)) stop()
     config=next
     if(!running){
       const canvas=document.createElement('canvas')
@@ -34,18 +35,23 @@
       const place=()=>{
         const base=v.parentElement.getBoundingClientRect()
         const rect=v.getBoundingClientRect()
-        Object.assign(canvas.style,{top:(rect.top-base.top)+'px',left:(rect.left-base.left)+'px',width:rect.width+'px',height:rect.height+'px'});preview.place()
+        Object.assign(canvas.style,{top:(rect.top-base.top)+'px',left:(rect.left-base.left)+'px',width:rect.width+'px',height:rect.height+'px'});preview.place();compare?.place()
       }
-      const report=({mode,fps,width,height,error})=>{
+      const report=({mode,fps,width,height,error,issue:failed=false})=>{
+        issue=failed
         if(error){
-          queueMicrotask(()=>{if(running?.canvas===canvas)stop('Frame access failed. Original video restored.')})
+          queueMicrotask(()=>{if(running?.canvas===canvas)stop(typeof error==='string'?error:'Frame access failed. Original video restored.')})
           return
         }
-        status=mode+' · '+width+' × '+height+(fps?' · '+fps+' fps':'')
+        status=failed?mode:mode+' · '+width+' × '+height+(fps?' · '+fps+' fps':'')
       }
-      const trt=next[2]===13
-      const view=trt?attachTensorRT(v,canvas,report):attachPlayer(v,canvas,report)
+      const trt=[13,18].includes(next[2])?next[2]:0
+      const motion=poly===17?new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(globalThis.motion24),c=>c.charCodeAt(0)))).exports:null
+      const view=poly?attachPoly21(v,canvas,report,poly>=15,poly>=16,motion):trt?attachTensorRT(v,canvas,report,trt===18):attachPlayer(v,canvas,report)
       v.after(canvas);const preview=attachPreview(v,canvas,()=>[2,6,7].includes(config[2])&&!config[3]&&!unavailable()?config[2]:0)
+      const compare=trt===18?liveComparison(canvas,value=>{
+        config[3]=value;view.set(config);compare.set(value)
+      }):null
       const observer=new ResizeObserver(place)
       observer.observe(v)
       observer.observe(v.parentElement)
@@ -55,9 +61,9 @@
         if(v!==video() || unavailable() || location.href!==href || !canvas.isConnected)stop('Playback changed. Enable again to resume.')
         else place()
       },350)
-      running={preview,view,canvas,observer,timer,v,trt}
+      running={preview,view,compare,canvas,observer,timer,v,trt,poly}
     }
-    running.view.set(config)
+    running.compare?.set(config[3]);running.view.set(config)
   }
   chrome.runtime.onMessage.addListener((msg,_,reply)=>{
     if(msg.kind!=='streamsharp')return
@@ -127,7 +133,12 @@
       }catch{owner.recording=null;reply({status:'Video recording is unavailable.'})}
       return
     }
-    const send=()=>reply({status:running?.failure||(running?.live?'Live NR feed · ':'')+(running?.preview.status()||'')+status,config})
+    const send=()=>reply({issue,status:running?.failure||(running?.live?'Live NR feed · ':'')+(running?.preview.status()||'')+status,config})
+    if(msg.retry&&running&&running.trt){
+      const next=config.slice()
+      stop()
+      msg.config=next
+    }
     if(!msg.config){send();return}
     apply(msg.config).catch(()=>stop('Could not start the renderer. Original video restored.')).finally(send)
     return true
