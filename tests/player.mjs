@@ -13,9 +13,9 @@ browser=await chromium.launch({channel:'chrome',chromiumSandbox:true,headless:tr
 const p=await browser.newPage({viewport:{width:1280,height:800}})
 p.on('pageerror',e=>console.error(e));p.on('console',m=>{if(['error','warning'].includes(m.type())) console.log(m.text().slice(0,260))})
 p.on('requestfailed',r=>console.log(r.url(),r.failure()));await p.goto(url)
-await p.waitForFunction(()=>document.querySelector('#backend').textContent==='Cinema 0.8',null,{timeout:10000}); await p.waitForTimeout(1800)
+await p.waitForFunction(()=>document.querySelector('#backend').textContent==='FaceMotion Clean',null,{timeout:10000}); await p.waitForTimeout(1800)
 console.log(await p.locator('body').innerText())
-await p.screenshot({path:'../desktop.png'})
+await p.screenshot({path:'target/desktop-test.png'})
 const gpu=await p.evaluate(()=>{let g=document.querySelector('canvas').getContext('webgl2');return g?.getParameter(g.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL)})
 console.log(gpu)
 async function pixels(){return p.evaluate(()=>{
@@ -65,6 +65,3 @@ console.log('Rejected CPU path',cpuErr)
 assert.match(cpuErr,/GPU required/)
 console.log('Player tests passed')
 } finally {await browser?.close();proc.kill()}
-
-
-
