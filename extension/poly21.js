@@ -3,7 +3,7 @@
 function attachPoly21(video,canvas,report,direct=false,adaptive=false,motion=null){
   const [w,h,bins]=direct?[640,360,45]:[854,480,1440]
   canvas.width=1920; canvas.height=1080
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,desynchronized:true})
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,desynchronized:true,powerPreference:'high-performance',failIfMajorPerformanceCaveat:true})
   if(!gl)throw Error('WebGL 2 unavailable')
   const program=gl.createProgram()
   function shader(type,source){

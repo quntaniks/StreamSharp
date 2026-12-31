@@ -1,7 +1,7 @@
 // Motion must follow the current decoded picture, even when a restoration
 // finishes between video callbacks. All flow coordinates are in 360p pixels.
 globalThis.detailSurface = canvas => {
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false})
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,powerPreference:'high-performance',failIfMajorPerformanceCaveat:true})
   if(!gl)throw Error('WebGL 2 unavailable')
   const vertex=`#version 300 es
     out vec2 uv;

@@ -59,10 +59,10 @@ if(process.argv[2]){
   assert.ok(await pixels()>100000)
 }
 await p.goto(url+'?cpu')
-await p.waitForTimeout(1500)
-console.log('Forced CPU path',await p.locator('#backend').innerText(),await p.locator('#size').innerText())
-assert.equal(await p.locator('#backend').innerText(),'CPU')
-assert.ok(await pixels()>100000)
+await p.waitForSelector('#error:not([hidden])',{timeout:5000})
+const cpuErr=await p.locator('#error').innerText()
+console.log('Rejected CPU path',cpuErr)
+assert.match(cpuErr,/GPU required/)
 console.log('Player tests passed')
 } finally {await browser?.close();proc.kill()}
 

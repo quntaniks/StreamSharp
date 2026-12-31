@@ -1,10 +1,10 @@
 mod bank19;
 mod direct3;
 mod network;
-use wasm_bindgen::{Clamped, prelude::*};
+use wasm_bindgen::prelude::*;
 use web_sys::{
-    CanvasRenderingContext2d as Cpu, HtmlCanvasElement as Canvas, HtmlVideoElement as Video,
-    ImageData, WebGlProgram, WebGlRenderingContext as G, WebGlTexture,
+    HtmlCanvasElement as Canvas, HtmlVideoElement as Video, WebGlProgram,
+    WebGlRenderingContext as G, WebGlTexture,
 };
 
 fn size(w: u32, h: u32, limit: u32) -> (u32, u32) {
@@ -236,6 +236,7 @@ impl Gpu {
     }
 }
 
+#[cfg(test)]
 fn spatial(bytes: &mut [u8], w: usize, amount: f32, clean: f32, split: f32) {
     let copy = bytes.to_vec();
     let row = w * 4;
@@ -260,8 +261,7 @@ fn spatial(bytes: &mut [u8], w: usize, amount: f32, clean: f32, split: f32) {
 
 #[wasm_bindgen]
 pub struct Engine {
-    gpu: Option<Gpu>,
-    cpu: Option<Cpu>,
+    gpu: Gpu,
     canvas: Canvas,
     time: f64,
     history: usize,
@@ -272,35 +272,33 @@ pub struct Engine {
 impl Engine {
     #[wasm_bindgen(constructor)]
     pub fn new(canvas: Canvas, force_cpu: bool) -> Result<Engine, JsValue> {
+        if force_cpu {
+            return Err("GPU required; CPU mode is disabled".into());
+        }
         let opts = js_sys::Object::new();
         js_sys::Reflect::set(&opts, &"preserveDrawingBuffer".into(), &true.into())?;
-        let gpu = if force_cpu {
-            None
-        } else {
-            canvas
-                .get_context_with_context_options("webgl2", &opts)?
-                .or_else(|| {
-                    canvas
-                        .get_context_with_context_options("webgl", &opts)
-                        .ok()
-                        .flatten()
-                })
-                .map(|g| Gpu::new(g.unchecked_into()))
-                .transpose()?
-        };
-        let cpu = if gpu.is_none() {
-            Some(
+        js_sys::Reflect::set(
+            &opts,
+            &"powerPreference".into(),
+            &"high-performance".into(),
+        )?;
+        js_sys::Reflect::set(
+            &opts,
+            &"failIfMajorPerformanceCaveat".into(),
+            &true.into(),
+        )?;
+        let context = canvas
+            .get_context_with_context_options("webgl2", &opts)?
+            .or_else(|| {
                 canvas
-                    .get_context("2d")?
-                    .ok_or("Canvas unavailable")?
-                    .unchecked_into(),
-            )
-        } else {
-            None
-        };
+                    .get_context_with_context_options("webgl", &opts)
+                    .ok()
+                    .flatten()
+            })
+            .ok_or("GPU unavailable")?;
+        let gpu = Gpu::new(context.unchecked_into())?;
         Ok(Engine {
             gpu,
-            cpu,
             canvas,
             time: -1.,
             history_limit: 3,
@@ -319,9 +317,7 @@ impl Engine {
         self.prepare_path(true, false, if enabled { 2 } else { 1 })
     }
     fn prepare_path(&mut self, direct: bool, wide: bool, compact: u8) -> Result<bool, JsValue> {
-        let Some(g) = self.gpu.as_mut() else {
-            return Ok(true);
-        };
+        let g = &mut self.gpu;
         if g.use_direct != direct || g.wide != wide || g.compact != compact {
             g.compact = compact;
             g.wide = wide;
@@ -354,25 +350,19 @@ impl Engine {
         Ok(true)
     }
     pub fn set_scene_detail(&mut self, enabled: bool) {
-        if let Some(g) = &mut self.gpu {
-            g.scene_detail = enabled;
-        }
+        self.gpu.scene_detail = enabled;
     }
     pub fn set_rcas(&mut self, level: f32) {
-        if let Some(g) = &mut self.gpu {
-            g.rcas_strength = level.clamp(0., 1.);
-        }
+        self.gpu.rcas_strength = level.clamp(0., 1.);
     }
     pub fn set_texture(&mut self, level: f32) {
-        if let Some(g) = &mut self.gpu {
-            g.texture_strength = level.clamp(0., 1.);
-        }
+        self.gpu.texture_strength = level.clamp(0., 1.);
     }
     pub fn cnn(&self) -> bool {
-        self.gpu.as_ref().is_some_and(|g| g.active)
+        self.gpu.active
     }
     pub fn cpu(&self) -> bool {
-        self.cpu.is_some()
+        false
     }
     /// Cap the number of distinct past inputs for controlled comparisons.
     pub fn set_history_limit(&mut self, frames: usize) {
@@ -397,7 +387,7 @@ impl Engine {
             return Err("Waiting for video".into());
         }
         let c = &self.canvas;
-        let (w, h) = size(dims.0, dims.1, if self.cpu() { 480 } else { 1080 });
+        let (w, h) = size(dims.0, dims.1, 1080);
         if c.width() != w || c.height() != h {
             c.set_width(w);
             c.set_height(h);
@@ -414,25 +404,14 @@ impl Engine {
                     0
                 };
         }
-        if let Some(g) = self.gpu.as_mut() {
-            g.render(
-                v,
-                c,
-                [a, b, s, if self.history > 0 { b * 0.48 } else { 0. }],
-                neural,
-                advance,
-                self.history,
-            )?;
-        } else if let Some(ctx) = self.cpu.as_ref() {
-            ctx.draw_image_with_html_video_element_and_dw_and_dh(v, 0., 0., w as f64, h as f64)?;
-            let mut data = ctx.get_image_data(0., 0., w as f64, h as f64)?.data().0;
-            spatial(&mut data, w as usize, a, b, s);
-            ctx.put_image_data(
-                &ImageData::new_with_u8_clamped_array_and_sh(Clamped(&data), w, h)?,
-                0.,
-                0.,
-            )?;
-        }
+        self.gpu.render(
+            v,
+            c,
+            [a, b, s, if self.history > 0 { b * 0.48 } else { 0. }],
+            neural,
+            advance,
+            self.history,
+        )?;
         self.time = time;
         self.dims = dims;
         Ok(())
